@@ -1,0 +1,10 @@
+build/
+lib/
+*.compressed
+*.wav
+*.mp3
+*.ogg
+*.class
+.DS_Store
+*.log
+*.pdf
