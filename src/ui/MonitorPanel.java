@@ -146,28 +146,9 @@ public class MonitorPanel extends JPanel {
             g2.drawString("0", padLeft - 16, ySpeed + speedH - fm.getHeight() - 2);
         }
 
-        // 100% reference line for ratio chart
+        // 100% reference line at top edge of ratio chart
         g2.setColor(LINE_100);
-        g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_BEVEL, 0, new float[]{3, 3}, 0));
-        int refY = yRatio + (int)(ratioH * 0.0); // 0% from top = 0 ratio... wait
-        // Actually 100% ratio means ratio=1.0, so ref line should be at the top of the chart
-        int refLineY = yRatio + 2; // near top = high ratio
-        // Actually: ratio=1.0 means the bar would be at the top edge of the chart area
-        // The bars go from bottom up, height = ratio * maxBarH (where maxBarH ~= ratioH)
-        refLineY = yRatio + ratioH - 4 - fm.getHeight() - 2 - (int)(1.0 * (ratioH - 4 - fm.getHeight() - 2));
-        // Actually let me think about this more carefully:
-        // maxBarH = ratioH - 4 - fm.getHeight() - 2
-        // barH = ratio * maxBarH when ratio <= 1.0
-        // bar starts at: yRatio + ratioH - 4 - fm.getHeight() - 2 - barH
-        // So for ratio=1.0: bar starts at yRatio + ratioH - 4 - fm.getHeight() - 2 - maxBarH = yRatio
-        // So the 100% line should be at yRatio
-        
-        // Let me just draw the 100% line at the top edge of the ratio chart area
         g2.setStroke(new BasicStroke(1f));
-        refLineY = yRatio + 2;
-        // Actually I realize the bars grow UPWARD from the bottom of the chart.
-        // 100% = full height = bar touches the top edge of the chart area
-        // Let me just draw the reference line along the top edge
         g2.drawLine(padLeft + 2, yRatio + 2, padLeft + drawW - 2, yRatio + 2);
 
         g2.dispose();
