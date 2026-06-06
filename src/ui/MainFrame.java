@@ -47,7 +47,7 @@ public class MainFrame extends JFrame {
                 result.decompressedSamples, result.sampleRate);
         });
 
-        decompressionPanel = new DecompressionPanel(null);
+        decompressionPanel = new DecompressionPanel();
 
         JSplitPane hSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, leftPanel, createRightPanel());
         hSplit.setResizeWeight(0.28);

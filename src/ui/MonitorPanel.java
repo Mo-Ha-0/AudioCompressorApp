@@ -17,8 +17,8 @@ public class MonitorPanel extends JPanel {
     private static final Color SPEED_BAR = new Color(200, 120, 50);
     private static final Color TEXT_COLOR = new Color(120, 124, 135);
     private static final Color BORDER = new Color(220, 224, 230);
-    private static final Color LINE_100 = new Color(200, 80, 60);
     private static final Color SECTION_LABEL = new Color(100, 104, 115);
+    private static final Color LINE_100 = new Color(200, 80, 60);
 
     public MonitorPanel() {
         setBackground(BG);
@@ -130,27 +130,27 @@ public class MonitorPanel extends JPanel {
             g2.drawString(spd, x + (barWidth - tw) / 2, ySpeed + speedH - 4);
         }
 
-        // Border around each chart
-        g2.setColor(BORDER);
-        g2.drawRect(padLeft, yRatio, drawW, ratioH);
-        g2.drawRect(padLeft, ySpeed, drawW, speedH);
+            // Border around each chart
+            g2.setColor(BORDER);
+            g2.drawRect(padLeft, yRatio, drawW, ratioH);
+            g2.drawRect(padLeft, ySpeed, drawW, speedH);
 
-        // Y-axis labels
-        g2.setColor(TEXT_COLOR);
-        g2.drawString("100%", padLeft - 38, yRatio + 10);
-        g2.drawString("0%", padLeft - 32, yRatio + ratioH - fm.getHeight() - 2);
+            // Y-axis labels
+            g2.setColor(TEXT_COLOR);
+            g2.drawString("100%", padLeft - 38, yRatio + 10);
+            g2.drawString("0%", padLeft - 32, yRatio + ratioH - fm.getHeight() - 2);
 
-        if (maxSpeed > 0) {
-            String maxLbl = String.format("%.0f", maxSpeed);
-            g2.drawString(maxLbl, padLeft - fm.stringWidth(maxLbl) - 4, ySpeed + 10);
-            g2.drawString("0", padLeft - 16, ySpeed + speedH - fm.getHeight() - 2);
-        }
+            if (maxSpeed > 0) {
+                String maxLbl = String.format("%.0f", maxSpeed);
+                g2.drawString(maxLbl, padLeft - fm.stringWidth(maxLbl) - 4, ySpeed + 10);
+                g2.drawString("0", padLeft - 16, ySpeed + speedH - fm.getHeight() - 2);
+            }
 
-        // 100% reference line at top of chart (where ratio=1.0 bar reaches)
-        g2.setColor(LINE_100);
-        float[] dash = {4f, 4f};
-        g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_BEVEL, 0, dash, 0));
-        g2.drawLine(padLeft + 2, yRatio, padLeft + drawW - 2, yRatio);
+            // 100% reference line at top of ratio chart
+            g2.setColor(LINE_100);
+            float[] dash = {4f, 4f};
+            g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_BEVEL, 0, dash, 0));
+            g2.drawLine(padLeft + 2, yRatio, padLeft + drawW - 2, yRatio);
 
         g2.dispose();
     }

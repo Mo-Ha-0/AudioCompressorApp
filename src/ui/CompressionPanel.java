@@ -20,8 +20,12 @@ public class CompressionPanel extends JPanel {
     private JProgressBar progressBar;
     private JLabel statusLabel;
     private JLabel compSizeVal, compRatioVal, compTimeVal, compBitRateVal;
+    private JLabel valMSE, valSNR, valPSNR, valRatio, valSaving, valOrigBR, valCompBR;
+    private JPanel metricsPanel;
     private WaveformPanel waveformPanel;
     private MonitorPanel monitorPanel;
+
+    private QualityMetrics lastMetrics;
 
     private float[] originalSamples;
     private int originalSampleRate;
@@ -87,18 +91,30 @@ public class CompressionPanel extends JPanel {
     private void initUI() {
         setLayout(new BorderLayout(0, 4));
         setBackground(BG_CARD);
+        setBorder(BorderFactory.createCompoundBorder(
+            new LineBorder(new Color(220, 224, 230), 1),
+            new EmptyBorder(8, 8, 8, 8)));
 
         JPanel northGroup = new JPanel(new BorderLayout(0, 4));
         northGroup.setBackground(BG_CARD);
+        northGroup.setBorder(BorderFactory.createTitledBorder(
+            BorderFactory.createLineBorder(new Color(210, 215, 225), 1),
+            "Compression Settings", TitledBorder.LEFT, TitledBorder.TOP,
+            new Font("SansSerif", Font.BOLD, 11), new Color(64, 128, 255)));
         northGroup.add(createParamsRow(), BorderLayout.NORTH);
         northGroup.add(createButtonBar(), BorderLayout.CENTER);
 
         waveformPanel = new WaveformPanel();
         waveformPanel.setMinimumSize(new Dimension(200, 100));
+        waveformPanel.setBorder(BorderFactory.createTitledBorder(
+            BorderFactory.createLineBorder(new Color(210, 215, 225), 1),
+            "Audio Waveform", TitledBorder.LEFT, TitledBorder.TOP,
+            new Font("SansSerif", Font.BOLD, 11), TEXT_SECONDARY));
 
         JPanel bottomGroup = new JPanel(new BorderLayout(0, 2));
         bottomGroup.setBackground(BG_CARD);
-        bottomGroup.add(createInfoRow(), BorderLayout.CENTER);
+        bottomGroup.add(createInfoRow(), BorderLayout.NORTH);
+        bottomGroup.add(createMetricsGroup(), BorderLayout.CENTER);
         bottomGroup.add(monitorPanel = new MonitorPanel(), BorderLayout.SOUTH);
 
         add(northGroup, BorderLayout.NORTH);
@@ -302,6 +318,54 @@ public class CompressionPanel extends JPanel {
         return p;
     }
 
+    private JPanel createMetricsGroup() {
+        metricsPanel = new JPanel(new GridBagLayout());
+        metricsPanel.setBackground(BG_CARD);
+        metricsPanel.setBorder(BorderFactory.createCompoundBorder(
+            new LineBorder(new Color(230, 234, 240), 1),
+            new EmptyBorder(6, 8, 6, 8)
+        ));
+        metricsPanel.setVisible(false);
+        GridBagConstraints c = new GridBagConstraints();
+        c.insets = new Insets(2, 8, 2, 8);
+        c.fill = GridBagConstraints.HORIZONTAL;
+
+        Font keyF = new Font("SansSerif", Font.PLAIN, 10);
+        Font valF = new Font("SansSerif", Font.BOLD, 11);
+
+        JLabel[] keys = new JLabel[7];
+        JLabel[] vals = new JLabel[7];
+        String[] keyTexts = {"MSE:", "SNR:", "PSNR:", "Orig BR:", "Comp BR:", "Ratio:", "Saving:"};
+        Color green = new Color(40, 180, 90);
+        Color red = new Color(220, 100, 100);
+        Color yellow = new Color(200, 180, 60);
+        Color[] valColors = {red, green, green, TEXT_PRIMARY, TEXT_PRIMARY, yellow, yellow};
+
+        for (int i = 0; i < 7; i++) {
+            int col = i % 3;
+            int row = i / 3;
+            c.gridx = col * 2;
+            c.gridy = row;
+            c.weightx = 0;
+            keys[i] = new JLabel(keyTexts[i]);
+            keys[i].setFont(keyF);
+            keys[i].setForeground(TEXT_SECONDARY);
+            metricsPanel.add(keys[i], c);
+
+            c.gridx = col * 2 + 1;
+            c.weightx = 0.3;
+            vals[i] = new JLabel("\u2014");
+            vals[i].setFont(valF);
+            vals[i].setForeground(valColors[i]);
+            metricsPanel.add(vals[i], c);
+        }
+
+        valMSE = vals[0]; valSNR = vals[1]; valPSNR = vals[2];
+        valOrigBR = vals[3]; valCompBR = vals[4]; valRatio = vals[5]; valSaving = vals[6];
+
+        return metricsPanel;
+    }
+
     public void setOriginal(float[] samples, int sampleRate, File file) {
         originalSamples = samples;
         originalSampleRate = sampleRate;
@@ -339,6 +403,27 @@ public class CompressionPanel extends JPanel {
         compSizeVal.setText("\u2014"); compRatioVal.setText("\u2014");
         compBitRateVal.setText("\u2014"); compTimeVal.setText("\u2014");
         waveformPanel.clear();
+        clearMetrics();
+    }
+
+    private void displayMetrics() {
+        if (lastMetrics == null) return;
+        metricsPanel.setVisible(true);
+        valMSE.setText(lastMetrics.getMseDisplay());
+        valSNR.setText(lastMetrics.getSnrDisplay());
+        valPSNR.setText(lastMetrics.getPsnrDisplay());
+        valRatio.setText(lastMetrics.getCompressionRatioDisplay());
+        valSaving.setText(lastMetrics.getSpaceSavingDisplay());
+        valOrigBR.setText(lastMetrics.getOriginalBitRateDisplay());
+        valCompBR.setText(lastMetrics.getCompressedBitRateDisplay());
+    }
+
+    private void clearMetrics() {
+        lastMetrics = null;
+        if (metricsPanel != null) metricsPanel.setVisible(false);
+        for (JLabel l : new JLabel[]{valMSE, valSNR, valPSNR, valRatio, valSaving, valOrigBR, valCompBR}) {
+            if (l != null) l.setText("\u2014");
+        }
     }
 
     private void enableAll(boolean v) {
@@ -452,6 +537,14 @@ public class CompressionPanel extends JPanel {
                     compBitRateVal.setText(algoBits + " b/sample");
                     compTimeVal.setText(compressTimeMs + " ms");
 
+                    int origBR = originalSampleRate * 16;
+                    int compBR = inputRate * algoBits;
+                    long origSampBytes = originalSamples.length * 2L;
+                    long decompSampBytes = decompressedSamples.length * 2L;
+                    lastMetrics = new QualityMetrics(originalSamples, decompressedSamples,
+                        origBR, compBR, origSampBytes, decompSampBytes);
+                    displayMetrics();
+
                     saveBtn.setEnabled(true);
                     reportBtn.setEnabled(true);
                     playBtn.setEnabled(true);
@@ -491,18 +584,58 @@ public class CompressionPanel extends JPanel {
 
     private float[] resample(float[] samples, int fromRate, int toRate) {
         if (fromRate == toRate) return samples;
+
+        float[] signal = samples;
+        if (toRate < fromRate) {
+            signal = lowPassFilter(samples, fromRate, toRate);
+        }
+
         double ratio = (double) toRate / fromRate;
-        int newLen = Math.max(1, (int) (samples.length * ratio));
+        int newLen = Math.max(1, (int) (signal.length * ratio));
         float[] result = new float[newLen];
         for (int i = 0; i < newLen; i++) {
             double srcPos = i / ratio;
             int srcIdx = (int) srcPos;
             double frac = srcPos - srcIdx;
-            if (srcIdx + 1 < samples.length) {
-                result[i] = (float) (samples[srcIdx] * (1.0 - frac) + samples[srcIdx + 1] * frac);
+            if (srcIdx + 1 < signal.length) {
+                result[i] = (float) (signal[srcIdx] * (1.0 - frac) + signal[srcIdx + 1] * frac);
             } else {
-                result[i] = samples[Math.min(srcIdx, samples.length - 1)];
+                result[i] = signal[Math.min(srcIdx, signal.length - 1)];
             }
+        }
+        return result;
+    }
+
+    private float[] lowPassFilter(float[] samples, int fromRate, int toRate) {
+        double cutoff = (toRate / 2.0) / fromRate;
+        if (cutoff >= 0.5) return samples;
+        int tapCount = 51;
+        if (tapCount % 2 == 0) tapCount++;
+        float[] taps = new float[tapCount];
+        double sum = 0;
+        int mid = tapCount / 2;
+        for (int i = 0; i < tapCount; i++) {
+            int n = i - mid;
+            if (n == 0) {
+                taps[i] = (float) (2 * Math.PI * cutoff);
+            } else {
+                taps[i] = (float) (Math.sin(2 * Math.PI * cutoff * n) / n);
+            }
+            taps[i] *= (float) (0.54 - 0.46 * Math.cos(2 * Math.PI * i / (tapCount - 1)));
+            sum += taps[i];
+        }
+        for (int i = 0; i < tapCount; i++) taps[i] /= sum;
+
+        float[] result = new float[samples.length];
+        for (int i = 0; i < samples.length; i++) {
+            double val = 0;
+            for (int j = 0; j < tapCount; j++) {
+                int idx = i + j - mid;
+                if (idx >= 0 && idx < samples.length) {
+                    val += samples[idx] * taps[j];
+                }
+            }
+            result[i] = (float) val;
         }
         return result;
     }
@@ -707,29 +840,52 @@ public class CompressionPanel extends JPanel {
             ? decompressedSamples.length / (double) selectedSampleRate : 0;
         int algoBitRate = getAlgoBitRate();
 
-        String report = ""
-            + "=== Compression Report ===\n\n"
-            + "Algorithm: " + lastAlgoName + "\n"
-            + "Algorithm Settings: " + lastAlgoParams + "\n"
-            + "Sampling Rate: " + selectedSampleRate + " Hz\n"
-            + "Sample Bit Rate: " + algoBitRate + " bits/sample\n\n"
-            + "Before Compression:\n"
-            + "  Size: " + formatBytes(origBytes) + "\n"
-            + "  Duration: " + formatDuration(origDurationSec) + "\n\n"
-            + "After Compression:\n"
-            + "  Size: " + formatBytes(compBytes) + "\n"
-            + "  Duration: " + formatDuration(compDurationSec) + "\n\n"
-            + "Space Saving: " + String.format("%.2f%%", spaceSaving) + "\n"
-            + "Relative Size: " + String.format("%.1f%%", (double) compBytes / origBytes * 100) + "\n"
-            + "Time Taken: " + compressTimeMs + " ms\n";
+        String sep = "=".repeat(45);
+        String sep2 = "-".repeat(45);
 
-        JTextArea ta = new JTextArea(report);
+        StringBuilder report = new StringBuilder();
+        report.append(sep).append("\n");
+        report.append("  AUDIO COMPRESSOR \u2013 COMPRESSION REPORT\n");
+        report.append("  ").append(java.time.LocalDateTime.now().toString().replace("T", "  ")).append("\n");
+        report.append(sep).append("\n\n");
+
+        report.append("  SOURCE FILE\n").append(sep2).append("\n");
+        if (currentFile != null) {
+            report.append("  File Name     : ").append(currentFile.getName()).append("\n");
+        }
+        report.append("  Size (before) : ").append(formatBytes(origBytes)).append("\n");
+        report.append("  Duration      : ").append(formatDuration(origDurationSec)).append("\n");
+        report.append("  Sample Rate   : ").append(originalSampleRate).append(" Hz\n\n");
+
+        report.append("  ALGORITHM & SETTINGS\n").append(sep2).append("\n");
+        report.append("  Algorithm     : ").append(lastAlgoName != null ? lastAlgoName : "N/A").append("\n");
+        report.append("  Settings      : ").append(lastAlgoParams != null ? lastAlgoParams : "").append("\n");
+        report.append("  Bit Rate      : ").append(algoBitRate).append(" bits/sample\n\n");
+
+        report.append("  COMPRESSION RESULTS\n").append(sep2).append("\n");
+        report.append("  Size (after)  : ").append(formatBytes(compBytes)).append("\n");
+        report.append("  Space Saving  : ").append(String.format("%.1f %%", spaceSaving)).append("\n");
+        report.append("  Comp Ratio    : ").append(String.format("%.2f : 1", (double) origBytes / (compBytes > 0 ? compBytes : 1))).append("\n");
+        report.append("  Time Taken    : ").append(compressTimeMs).append(" ms\n\n");
+
+        if (lastMetrics != null) {
+            report.append("  QUALITY METRICS\n").append(sep2).append("\n");
+            report.append("  MSE           : ").append(lastMetrics.getMseDisplay()).append("\n");
+            report.append("  SNR           : ").append(lastMetrics.getSnrDisplay()).append("\n");
+            report.append("  PSNR          : ").append(lastMetrics.getPsnrDisplay()).append("\n");
+            report.append("  Orig Bitrate  : ").append(lastMetrics.getOriginalBitRateDisplay()).append("\n");
+            report.append("  Comp Bitrate  : ").append(lastMetrics.getCompressedBitRateDisplay()).append("\n\n");
+        }
+
+        report.append(sep).append("\n");
+
+        JTextArea ta = new JTextArea(report.toString());
         ta.setFont(new Font("Monospaced", Font.PLAIN, 11));
         ta.setEditable(false);
         ta.setBackground(new Color(245, 247, 250));
         ta.setBorder(new EmptyBorder(10, 10, 10, 10));
         JScrollPane sp = new JScrollPane(ta);
-        sp.setPreferredSize(new Dimension(420, 300));
+        sp.setPreferredSize(new Dimension(480, 380));
         JOptionPane.showMessageDialog(this, sp, "Compression Report", JOptionPane.PLAIN_MESSAGE);
     }
 

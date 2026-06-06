@@ -5,7 +5,6 @@ import javax.swing.*;
 import javax.swing.border.*;
 import java.awt.*;
 import java.io.File;
-import java.util.function.Consumer;
 import mmproject.algorithm.*;
 
 public class DecompressionPanel extends JPanel {
@@ -28,8 +27,6 @@ public class DecompressionPanel extends JPanel {
     private Thread playThread;
     private volatile boolean playing = false;
 
-    private Consumer<File> onLoadCompressed;
-
     private static final Color ACCENT = new Color(64, 128, 255);
     private static final Color BG_CARD = new Color(255, 255, 255);
     private static final Color BG_MAIN = new Color(245, 247, 250);
@@ -38,8 +35,7 @@ public class DecompressionPanel extends JPanel {
     private static final Color SUCCESS = new Color(40, 180, 90);
     private static final Color WARN = new Color(200, 140, 40);
 
-    public DecompressionPanel(Consumer<File> onLoadCompressed) {
-        this.onLoadCompressed = onLoadCompressed;
+    public DecompressionPanel() {
         initUI();
     }
 
