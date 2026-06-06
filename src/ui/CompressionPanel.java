@@ -860,6 +860,7 @@ public class CompressionPanel extends JPanel {
         report.append("  ALGORITHM & SETTINGS\n").append(sep2).append("\n");
         report.append("  Algorithm     : ").append(lastAlgoName != null ? lastAlgoName : "N/A").append("\n");
         report.append("  Settings      : ").append(lastAlgoParams != null ? lastAlgoParams : "").append("\n");
+        report.append("  Sample Rate   : ").append(selectedSampleRate > 0 ? selectedSampleRate + " Hz" : "N/A").append("\n");
         report.append("  Bit Rate      : ").append(algoBitRate).append(" bits/sample\n\n");
 
         report.append("  COMPRESSION RESULTS\n").append(sep2).append("\n");
