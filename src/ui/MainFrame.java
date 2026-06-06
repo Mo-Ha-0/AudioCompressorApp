@@ -55,8 +55,56 @@ public class MainFrame extends JFrame {
         hSplit.setBorder(null);
         hSplit.setBackground(BG_MAIN);
 
+        JPanel topBar = new JPanel(new BorderLayout());
+        topBar.setBackground(BG_MAIN);
+        topBar.setBorder(new EmptyBorder(0, 0, 6, 0));
+
+        JButton resetBtn = createResetButton();
+        JPanel resetPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        resetPanel.setBackground(BG_MAIN);
+        resetPanel.add(resetBtn);
+        topBar.add(resetPanel, BorderLayout.EAST);
+
+        root.add(topBar, BorderLayout.NORTH);
         root.add(hSplit, BorderLayout.CENTER);
         add(root);
+    }
+
+    private JButton createResetButton() {
+        JButton btn = new JButton("Reset All") {
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                Color bg = new Color(200, 80, 60);
+                if (!isEnabled()) g2.setColor(new Color(200, 204, 210));
+                else if (getModel().isPressed()) g2.setColor(bg.darker());
+                else if (getModel().isRollover()) g2.setColor(bg.brighter());
+                else g2.setColor(bg);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        btn.setFont(new Font("SansSerif", Font.BOLD, 11));
+        btn.setForeground(Color.WHITE);
+        btn.setOpaque(false);
+        btn.setContentAreaFilled(false);
+        btn.setBorderPainted(false);
+        btn.setFocusPainted(false);
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        btn.setBorder(new EmptyBorder(6, 14, 6, 14));
+        btn.addActionListener(e -> resetAll());
+        return btn;
+    }
+
+    private void resetAll() {
+        audioPlayer.close();
+        originalSamples = null;
+        originalSampleRate = 0;
+        currentFile = null;
+        leftPanel.clearAll();
+        compressionPanel.resetAll();
+        decompressionPanel.clearAll();
     }
 
     private JPanel createRightPanel() {

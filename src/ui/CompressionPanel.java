@@ -912,4 +912,37 @@ public class CompressionPanel extends JPanel {
     public void cleanUp() {
         stopPlayback();
     }
+
+    public void resetAll() {
+        stopPlayback();
+        cancelCompression();
+        compressedData = null;
+        decompressedSamples = null;
+        currentAlgo = null;
+        lastMetrics = null;
+        lastAlgoName = null;
+        lastAlgoParams = null;
+        compressTimeMs = 0;
+        algoCombo.setSelectedIndex(0);
+        nlLevelsSpinner.setValue(256);
+        dpcmLevelsSpinner.setValue(16);
+        admStepSpinner.setValue(0.01);
+        dmStepSpinner.setValue(0.01);
+        pdcLevelsSpinner.setValue(16);
+        rateCombo.removeAllItems();
+        rateCombo.addItem("Original");
+        waveformPanel.clear();
+        clearCompInfo();
+        clearMetrics();
+        monitorPanel.clearData();
+        progressBar.setVisible(false);
+        progressBar.setValue(0);
+        cancelBtn.setVisible(false);
+        saveBtn.setEnabled(false);
+        reportBtn.setEnabled(false);
+        playBtn.setEnabled(false);
+        stopBtn.setEnabled(false);
+        compressBtn.setEnabled(false);
+        statusLabel.setText(" ");
+    }
 }
