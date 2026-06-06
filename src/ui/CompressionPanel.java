@@ -16,41 +16,51 @@ public class CompressionPanel extends JPanel {
     private JSpinner nlLevelsSpinner, dpcmLevelsSpinner, admStepSpinner, dmStepSpinner, pdcLevelsSpinner;
     private JPanel paramsCard;
     private CardLayout paramsLayout;
-    private JButton compressBtn, loadBtn, saveBtn, playBtn, stopBtn, showOrigBtn, showDecompBtn, exportBtn;
-    private JButton playDecompressedBtn;
-    private JButton decompressBtn, cancelBtn, resetBtn, reportBtn;
+    private JButton compressBtn, cancelBtn, saveBtn, reportBtn, playBtn, stopBtn;
     private JProgressBar progressBar;
     private JLabel statusLabel;
-    private JLabel currSizeVal, currDurVal, currSrVal, currChVal, currBrVal, currEncVal;
-    private JLabel diffSizeVal, diffRatioVal;
-
+    private JLabel compSizeVal, compRatioVal, compTimeVal, compBitRateVal;
     private WaveformPanel waveformPanel;
     private MonitorPanel monitorPanel;
 
     private float[] originalSamples;
-    private float[] decompressedSamples;
     private int originalSampleRate;
-    private int selectedSampleRate;
-    private File currentFile;
     private byte[] compressedData;
     private CompressionAlgorithm currentAlgo;
+    private float[] decompressedSamples;
+    private int selectedSampleRate;
+    private String lastAlgoName, lastAlgoParams;
     private long compressTimeMs;
-    private String lastAlgoName;
-    private String lastAlgoParams;
+    private File currentFile;
 
     private SwingWorker<byte[], MonitorData> compressionWorker;
-
-    private enum State { ORIGINAL, DECOMPRESSED }
-    private State currentState = State.ORIGINAL;
-    private Consumer<float[]> onShowDecompressed;
     private SourceDataLine playLine;
     private Thread playThread;
     private volatile boolean playing = false;
 
-    private static final int MAGIC = 0x4D505243;
-    private static final int MAGIC_OLD = 0x4D505242;
-    private static final int HEADER_SIZE = 24;
-    private static final int HEADER_SIZE_OLD = 20;
+    private Consumer<CompressionResult> onCompressed;
+
+    public static class CompressionResult {
+        public final byte[] compressedData;
+        public final CompressionAlgorithm algo;
+        public final String algoName, algoParams;
+        public final long timeMs;
+        public final float[] decompressedSamples;
+        public final int sampleRate;
+        public CompressionResult(byte[] compressedData, CompressionAlgorithm algo,
+                String algoName, String algoParams, long timeMs,
+                float[] decompressedSamples, int sampleRate) {
+            this.compressedData = compressedData;
+            this.algo = algo; this.algoName = algoName; this.algoParams = algoParams;
+            this.timeMs = timeMs; this.decompressedSamples = decompressedSamples;
+            this.sampleRate = sampleRate;
+        }
+    }
+
+    static final int MAGIC = 0x4D505243;
+    static final int MAGIC_OLD = 0x4D505242;
+    static final int HEADER_SIZE = 24;
+    static final int HEADER_SIZE_OLD = 20;
 
     private static final Color ACCENT = new Color(64, 128, 255);
     private static final Color BG_CARD = new Color(255, 255, 255);
@@ -62,126 +72,60 @@ public class CompressionPanel extends JPanel {
 
     private static class MonitorData {
         int blockIndex, totalBlocks;
-        double ratio;
-        double speedKbps;
+        double ratio, speedKbps;
         long elapsedMs;
-        MonitorData(int blockIndex, int totalBlocks, double ratio, double speedKbps, long elapsedMs) {
-            this.blockIndex = blockIndex; this.totalBlocks = totalBlocks;
-            this.ratio = ratio; this.speedKbps = speedKbps; this.elapsedMs = elapsedMs;
+        MonitorData(int bi, int tb, double r, double s, long e) {
+            blockIndex = bi; totalBlocks = tb; ratio = r; speedKbps = s; elapsedMs = e;
         }
     }
 
-    public CompressionPanel() {
+    public CompressionPanel(Consumer<CompressionResult> onCompressed) {
+        this.onCompressed = onCompressed;
         initUI();
     }
 
-    public void setOnShowDecompressed(Consumer<float[]> cb) { this.onShowDecompressed = cb; }
-
     private void initUI() {
-        setLayout(new BorderLayout(0, 8));
+        setLayout(new BorderLayout(0, 4));
         setBackground(BG_CARD);
 
-        JPanel center = new JPanel(new BorderLayout(0, 6));
-        center.setBackground(BG_CARD);
-        center.add(createWaveformArea(), BorderLayout.CENTER);
-        monitorPanel = new MonitorPanel();
-        center.add(monitorPanel, BorderLayout.SOUTH);
+        JPanel northGroup = new JPanel(new BorderLayout(0, 4));
+        northGroup.setBackground(BG_CARD);
+        northGroup.add(createParamsRow(), BorderLayout.NORTH);
+        northGroup.add(createButtonBar(), BorderLayout.CENTER);
 
-        add(center, BorderLayout.CENTER);
-        add(createBottomPanel(), BorderLayout.SOUTH);
+        waveformPanel = new WaveformPanel();
+        waveformPanel.setMinimumSize(new Dimension(200, 100));
 
+        JPanel bottomGroup = new JPanel(new BorderLayout(0, 2));
+        bottomGroup.setBackground(BG_CARD);
+        bottomGroup.add(createInfoRow(), BorderLayout.CENTER);
+        bottomGroup.add(monitorPanel = new MonitorPanel(), BorderLayout.SOUTH);
+
+        add(northGroup, BorderLayout.NORTH);
+        add(waveformPanel, BorderLayout.CENTER);
+        add(bottomGroup, BorderLayout.SOUTH);
         setInitialState();
     }
 
-    private JPanel createWaveformArea() {
-        JPanel panel = new JPanel(new BorderLayout(0, 8));
-        panel.setBackground(BG_CARD);
-        panel.setBorder(new EmptyBorder(0, 0, 0, 0));
+    private JPanel createParamsRow() {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        p.setBackground(BG_CARD);
 
-        waveformPanel = new WaveformPanel();
-        waveformPanel.setPreferredSize(new Dimension(600, 140));
-
-        JPanel infoRow = new JPanel(new GridBagLayout());
-        infoRow.setBackground(BG_CARD);
-        GridBagConstraints c = new GridBagConstraints();
-        c.fill = GridBagConstraints.HORIZONTAL;
-        c.insets = new Insets(2, 6, 2, 6);
-
-        Font lblF = new Font("SansSerif", Font.BOLD, 11);
-        Font valF = new Font("SansSerif", Font.PLAIN, 11);
-
-        String[][] fields = {
-            {"Size:", "currSizeVal"}, {"Duration:", "currDurVal"},
-            {"Sample Rate:", "currSrVal"}, {"Channels:", "currChVal"},
-            {"Bit Rate:", "currBrVal"}, {"Encoding:", "currEncVal"}
-        };
-        JLabel[] valLabels = new JLabel[6];
-        for (int i = 0; i < fields.length; i++) {
-            int col = i < 3 ? 0 : 3;
-            int row = i < 3 ? i : i - 3;
-            c.gridx = col; c.gridy = row; c.weightx = 0; c.anchor = GridBagConstraints.EAST;
-            JLabel l = new JLabel(fields[i][0]);
-            l.setFont(lblF); l.setForeground(TEXT_SECONDARY);
-            infoRow.add(l, c);
-            c.gridx = col + 1; c.weightx = 0.3; c.anchor = GridBagConstraints.WEST;
-            valLabels[i] = new JLabel("\u2014");
-            valLabels[i].setFont(valF); valLabels[i].setForeground(TEXT_PRIMARY);
-            infoRow.add(valLabels[i], c);
-        }
-        currSizeVal = valLabels[0]; currDurVal = valLabels[1]; currSrVal = valLabels[2];
-        currChVal = valLabels[3]; currBrVal = valLabels[4]; currEncVal = valLabels[5];
-
-        c.gridx = 0; c.gridy = 3; c.weightx = 0;
-        JLabel diffLbl = new JLabel("Diff:");
-        diffLbl.setFont(lblF); diffLbl.setForeground(TEXT_SECONDARY);
-        infoRow.add(diffLbl, c);
-        c.gridx = 1; c.weightx = 0.3;
-        diffSizeVal = new JLabel("\u2014");
-        diffSizeVal.setFont(valF); diffSizeVal.setForeground(ACCENT);
-        infoRow.add(diffSizeVal, c);
-        c.gridx = 2; c.weightx = 0;
-        diffRatioVal = new JLabel("");
-        diffRatioVal.setFont(valF); diffRatioVal.setForeground(TEXT_SECONDARY);
-        infoRow.add(diffRatioVal, c);
-
-        panel.add(waveformPanel, BorderLayout.CENTER);
-        panel.add(infoRow, BorderLayout.SOUTH);
-
-        return panel;
-    }
-
-    private JPanel createBottomPanel() {
-        JPanel panel = new JPanel(new BorderLayout(0, 8));
-        panel.setBackground(BG_CARD);
-        panel.setBorder(new EmptyBorder(4, 0, 0, 0));
-
-        JPanel middle = new JPanel(new GridBagLayout());
-        middle.setBackground(BG_CARD);
-        GridBagConstraints c = new GridBagConstraints();
-        c.fill = GridBagConstraints.HORIZONTAL;
-        c.insets = new Insets(2, 0, 2, 0);
-
-        c.gridx = 0; c.gridy = 0; c.weightx = 1;
-
-        JPanel algoRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        algoRow.setBackground(BG_CARD);
         JLabel al = new JLabel("Algorithm:");
-        al.setFont(new Font("SansSerif", Font.BOLD, 12));
-        al.setForeground(TEXT_SECONDARY);
+        al.setFont(new Font("SansSerif", Font.BOLD, 11)); al.setForeground(TEXT_SECONDARY);
         algoCombo = new JComboBox<>(new String[]{
-            "Nonlinear Quantization", "Differential Pulse Code Modulation", "Adaptive Delta Modulation", "Delta Modulation", "Predictive Differential Coding"
+            "Nonlinear Quantization", "Differential Pulse Code Modulation",
+            "Adaptive Delta Modulation", "Delta Modulation", "Predictive Differential Coding"
         });
-        algoCombo.setFont(new Font("SansSerif", Font.PLAIN, 12));
-        algoCombo.addActionListener(e -> updateParams());
-        algoRow.add(al); algoRow.add(algoCombo);
+        algoCombo.setFont(new Font("SansSerif", Font.PLAIN, 11));
+        algoCombo.addActionListener(e -> paramsLayout.show(paramsCard, String.valueOf(algoCombo.getSelectedIndex())));
+        p.add(al); p.add(algoCombo);
 
-        algoRow.add(new JLabel("  Sample Rate:"));
+        p.add(new JLabel("  Rate:"));
         rateCombo = new JComboBox<>();
-        rateCombo.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        rateCombo.setFont(new Font("SansSerif", Font.PLAIN, 11));
         rateCombo.addItem("Original");
-        algoRow.add(rateCombo);
-
-        panel.add(algoRow, BorderLayout.NORTH);
+        p.add(rateCombo);
 
         paramsLayout = new CardLayout();
         paramsCard = new JPanel(paramsLayout);
@@ -191,64 +135,125 @@ public class CompressionPanel extends JPanel {
         paramsCard.add(admPanel(), "2");
         paramsCard.add(dmPanel(), "3");
         paramsCard.add(pdcPanel(), "4");
-        middle.add(paramsCard, c);
+        p.add(paramsCard);
 
-        c.gridy = 1; c.insets = new Insets(6, 0, 4, 0);
-        JPanel btnRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        btnRow.setBackground(BG_CARD);
+        return p;
+    }
+
+    private JPanel nlqPanel() {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        p.setBackground(BG_CARD);
+        p.add(new JLabel("Levels:"));
+        nlLevelsSpinner = new JSpinner(new SpinnerNumberModel(256, 2, 256, 1));
+        nlLevelsSpinner.setPreferredSize(new Dimension(60, 22));
+        p.add(nlLevelsSpinner);
+        JLabel h = new JLabel("bits: 8");
+        h.setFont(new Font("SansSerif", Font.PLAIN, 10)); h.setForeground(TEXT_SECONDARY);
+        nlLevelsSpinner.addChangeListener(e -> {
+            h.setText("bits: " + (int) Math.ceil(Math.log((int) nlLevelsSpinner.getValue()) / Math.log(2)));
+        });
+        p.add(h);
+        return p;
+    }
+
+    private JPanel dpcmPanel() {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        p.setBackground(BG_CARD);
+        p.add(new JLabel("Levels:"));
+        dpcmLevelsSpinner = new JSpinner(new SpinnerNumberModel(16, 2, 256, 1));
+        dpcmLevelsSpinner.setPreferredSize(new Dimension(60, 22));
+        p.add(dpcmLevelsSpinner);
+        JLabel h = new JLabel("bits: 4");
+        h.setFont(new Font("SansSerif", Font.PLAIN, 10)); h.setForeground(TEXT_SECONDARY);
+        dpcmLevelsSpinner.addChangeListener(e -> {
+            h.setText("bits: " + (int) Math.ceil(Math.log((int) dpcmLevelsSpinner.getValue()) / Math.log(2)));
+        });
+        p.add(h);
+        return p;
+    }
+
+    private JPanel admPanel() {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        p.setBackground(BG_CARD);
+        p.add(new JLabel("Step:"));
+        admStepSpinner = new JSpinner(new SpinnerNumberModel(0.01, 0.001, 0.5, 0.001));
+        admStepSpinner.setPreferredSize(new Dimension(70, 22));
+        p.add(admStepSpinner);
+        JLabel h = new JLabel("(1 bit, adaptive)");
+        h.setFont(new Font("SansSerif", Font.PLAIN, 10)); h.setForeground(TEXT_SECONDARY);
+        p.add(h);
+        return p;
+    }
+
+    private JPanel dmPanel() {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        p.setBackground(BG_CARD);
+        p.add(new JLabel("Step:"));
+        dmStepSpinner = new JSpinner(new SpinnerNumberModel(0.01, 0.001, 0.5, 0.001));
+        dmStepSpinner.setPreferredSize(new Dimension(70, 22));
+        p.add(dmStepSpinner);
+        JLabel h = new JLabel("(1 bit, fixed)");
+        h.setFont(new Font("SansSerif", Font.PLAIN, 10)); h.setForeground(TEXT_SECONDARY);
+        p.add(h);
+        return p;
+    }
+
+    private JPanel pdcPanel() {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        p.setBackground(BG_CARD);
+        p.add(new JLabel("Levels:"));
+        pdcLevelsSpinner = new JSpinner(new SpinnerNumberModel(16, 2, 256, 1));
+        pdcLevelsSpinner.setPreferredSize(new Dimension(60, 22));
+        p.add(pdcLevelsSpinner);
+        JLabel h = new JLabel("bits: 4");
+        h.setFont(new Font("SansSerif", Font.PLAIN, 10)); h.setForeground(TEXT_SECONDARY);
+        pdcLevelsSpinner.addChangeListener(e -> {
+            h.setText("bits: " + (int) Math.ceil(Math.log((int) pdcLevelsSpinner.getValue()) / Math.log(2)));
+        });
+        p.add(h);
+        return p;
+    }
+
+    private JPanel createButtonBar() {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        p.setBackground(BG_CARD);
+
         compressBtn = btn("Compress", ACCENT);
-        loadBtn = btn("Load .compressed", new Color(140, 100, 180));
-        saveBtn = btn("Save .compressed", new Color(180, 130, 50));
-        exportBtn = btn("Export WAV", new Color(100, 140, 200));
-        playBtn = btn("Play", new Color(40, 180, 90));
-        stopBtn = btn("Stop", new Color(220, 70, 60));
-        showOrigBtn = btn("Show Original", new Color(80, 120, 180));
-        showDecompBtn = btn("Show Decompressed", new Color(50, 150, 200));
-        playDecompressedBtn = btn("Play Decompressed", new Color(30, 170, 120));
-        playDecompressedBtn.setEnabled(false);
-        decompressBtn = btn("Decompress", new Color(30, 160, 110));
-        decompressBtn.setVisible(false);
         cancelBtn = btn("Cancel", CANCEL_BG);
         cancelBtn.setVisible(false);
-        resetBtn = btn("Reset", new Color(160, 120, 100));
+        saveBtn = btn("Save As", new Color(180, 130, 50));
+        saveBtn.setEnabled(false);
         reportBtn = btn("Report", new Color(100, 160, 140));
-        reportBtn.setVisible(false);
+        reportBtn.setEnabled(false);
+        playBtn = btn("Play", new Color(40, 180, 90));
+        playBtn.setEnabled(false);
+        stopBtn = btn("Stop", new Color(220, 70, 60));
+        stopBtn.setEnabled(false);
 
         compressBtn.addActionListener(e -> startCompression());
-        loadBtn.addActionListener(e -> loadCompressed());
-        saveBtn.addActionListener(e -> saveCompressedFile());
-        exportBtn.addActionListener(e -> exportWav());
-        playBtn.addActionListener(e -> playCurrent());
-        stopBtn.addActionListener(e -> stopPlayback());
-        showOrigBtn.addActionListener(e -> showOriginal());
-        showDecompBtn.addActionListener(e -> showDecompressed());
-        playDecompressedBtn.addActionListener(e -> playDecompressed());
-        decompressBtn.addActionListener(e -> performDecompress());
         cancelBtn.addActionListener(e -> cancelCompression());
-        resetBtn.addActionListener(e -> resetToOriginal());
+        saveBtn.addActionListener(e -> saveAs());
         reportBtn.addActionListener(e -> showReport());
+        playBtn.addActionListener(e -> playCompressed());
+        stopBtn.addActionListener(e -> stopPlayback());
 
-        btnRow.add(compressBtn); btnRow.add(loadBtn); btnRow.add(saveBtn); btnRow.add(exportBtn);
-        btnRow.add(playBtn); btnRow.add(playDecompressedBtn); btnRow.add(stopBtn);
-        btnRow.add(showOrigBtn); btnRow.add(showDecompBtn);
-        btnRow.add(decompressBtn); btnRow.add(cancelBtn); btnRow.add(resetBtn); btnRow.add(reportBtn);
-        middle.add(btnRow, c);
+        p.add(compressBtn); p.add(cancelBtn);
+        p.add(playBtn); p.add(stopBtn);
+        p.add(saveBtn); p.add(reportBtn);
 
-        c.gridy = 2; c.insets = new Insets(4, 0, 0, 0);
         progressBar = new JProgressBar(0, 100);
         progressBar.setStringPainted(true);
-        progressBar.setFont(new Font("SansSerif", Font.PLAIN, 11));
+        progressBar.setFont(new Font("SansSerif", Font.PLAIN, 10));
+        progressBar.setPreferredSize(new Dimension(120, 18));
         progressBar.setVisible(false);
-        middle.add(progressBar, c);
+        p.add(progressBar);
 
-        c.gridy = 3; c.insets = new Insets(2, 0, 0, 0);
         statusLabel = new JLabel(" ");
-        statusLabel.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        statusLabel.setFont(new Font("SansSerif", Font.PLAIN, 10));
         statusLabel.setForeground(TEXT_SECONDARY);
-        middle.add(statusLabel, c);
+        p.add(statusLabel);
 
-        panel.add(middle, BorderLayout.CENTER);
-        return panel;
+        return p;
     }
 
     private JButton btn(String text, Color bg) {
@@ -260,124 +265,57 @@ public class CompressionPanel extends JPanel {
                 else if (getModel().isPressed()) g2.setColor(bg.darker());
                 else if (getModel().isRollover()) g2.setColor(bg.brighter());
                 else g2.setColor(bg);
-                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 6, 6);
                 g2.dispose();
                 super.paintComponent(g);
             }
         };
-        b.setFont(new Font("SansSerif", Font.BOLD, 11));
+        b.setFont(new Font("SansSerif", Font.BOLD, 10));
         b.setForeground(Color.WHITE);
         b.setOpaque(false); b.setContentAreaFilled(false); b.setBorderPainted(false);
         b.setFocusPainted(false); b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        b.setBorder(new EmptyBorder(7, 10, 7, 10));
+        b.setBorder(new EmptyBorder(5, 8, 5, 8));
         return b;
     }
 
-    private JPanel nlqPanel() {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+    private JPanel createInfoRow() {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 2));
         p.setBackground(BG_CARD);
-        p.add(new JLabel("Levels:"));
-        nlLevelsSpinner = new JSpinner(new SpinnerNumberModel(256, 2, 256, 1));
-        nlLevelsSpinner.setPreferredSize(new Dimension(70, 24));
-        p.add(nlLevelsSpinner);
-        JLabel h = new JLabel("bits: 8");
-        h.setFont(new Font("SansSerif", Font.PLAIN, 11)); h.setForeground(TEXT_SECONDARY);
-        nlLevelsSpinner.addChangeListener(e -> {
-            int v = (int) nlLevelsSpinner.getValue();
-            h.setText("bits: " + (int) Math.ceil(Math.log(v) / Math.log(2)));
-        });
-        p.add(h);
+        Font f = new Font("SansSerif", Font.PLAIN, 10);
+
+        p.add(new JLabel("Size:"));
+        compSizeVal = new JLabel("\u2014"); compSizeVal.setFont(f); compSizeVal.setForeground(TEXT_PRIMARY);
+        p.add(compSizeVal);
+
+        p.add(new JLabel("Ratio:"));
+        compRatioVal = new JLabel("\u2014"); compRatioVal.setFont(f); compRatioVal.setForeground(ACCENT);
+        p.add(compRatioVal);
+
+        p.add(new JLabel("Bits/sample:"));
+        compBitRateVal = new JLabel("\u2014"); compBitRateVal.setFont(f); compBitRateVal.setForeground(TEXT_PRIMARY);
+        p.add(compBitRateVal);
+
+        p.add(new JLabel("Time:"));
+        compTimeVal = new JLabel("\u2014"); compTimeVal.setFont(f); compTimeVal.setForeground(TEXT_SECONDARY);
+        p.add(compTimeVal);
+
         return p;
     }
 
-    private JPanel dpcmPanel() {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
-        p.setBackground(BG_CARD);
-        p.add(new JLabel("Levels:"));
-        dpcmLevelsSpinner = new JSpinner(new SpinnerNumberModel(16, 2, 256, 1));
-        dpcmLevelsSpinner.setPreferredSize(new Dimension(70, 24));
-        p.add(dpcmLevelsSpinner);
-        JLabel h = new JLabel("bits: 4");
-        h.setFont(new Font("SansSerif", Font.PLAIN, 11)); h.setForeground(TEXT_SECONDARY);
-        dpcmLevelsSpinner.addChangeListener(e -> {
-            int v = (int) dpcmLevelsSpinner.getValue();
-            h.setText("bits: " + (int) Math.ceil(Math.log(v) / Math.log(2)));
-        });
-        p.add(h);
-        return p;
-    }
-
-    private JPanel admPanel() {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
-        p.setBackground(BG_CARD);
-        p.add(new JLabel("Step:"));
-        admStepSpinner = new JSpinner(new SpinnerNumberModel(0.01, 0.001, 0.5, 0.001));
-        admStepSpinner.setPreferredSize(new Dimension(80, 24));
-        p.add(admStepSpinner);
-        JLabel h = new JLabel("(1 bit/sample, adaptive)");
-        h.setFont(new Font("SansSerif", Font.PLAIN, 11)); h.setForeground(TEXT_SECONDARY);
-        p.add(h);
-        return p;
-    }
-
-    private JPanel dmPanel() {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
-        p.setBackground(BG_CARD);
-        p.add(new JLabel("Step:"));
-        dmStepSpinner = new JSpinner(new SpinnerNumberModel(0.01, 0.001, 0.5, 0.001));
-        dmStepSpinner.setPreferredSize(new Dimension(80, 24));
-        p.add(dmStepSpinner);
-        JLabel h = new JLabel("(1 bit/sample, fixed)");
-        h.setFont(new Font("SansSerif", Font.PLAIN, 11)); h.setForeground(TEXT_SECONDARY);
-        p.add(h);
-        return p;
-    }
-
-    private JPanel pdcPanel() {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
-        p.setBackground(BG_CARD);
-        p.add(new JLabel("Levels:"));
-        pdcLevelsSpinner = new JSpinner(new SpinnerNumberModel(16, 2, 256, 1));
-        pdcLevelsSpinner.setPreferredSize(new Dimension(70, 24));
-        p.add(pdcLevelsSpinner);
-        JLabel h = new JLabel("bits: 4");
-        h.setFont(new Font("SansSerif", Font.PLAIN, 11)); h.setForeground(TEXT_SECONDARY);
-        pdcLevelsSpinner.addChangeListener(e -> {
-            int v = (int) pdcLevelsSpinner.getValue();
-            h.setText("bits: " + (int) Math.ceil(Math.log(v) / Math.log(2)));
-        });
-        p.add(h);
-        return p;
-    }
-
-    private void updateParams() {
-        paramsLayout.show(paramsCard, String.valueOf(algoCombo.getSelectedIndex()));
-    }
-
-    public void loadOriginal(float[] samples, int rate, File file) {
+    public void setOriginal(float[] samples, int sampleRate, File file) {
         originalSamples = samples;
-        originalSampleRate = rate;
-        selectedSampleRate = rate;
+        originalSampleRate = sampleRate;
+        selectedSampleRate = sampleRate;
         currentFile = file;
         compressedData = null;
         decompressedSamples = null;
         currentAlgo = null;
-        currentState = State.ORIGINAL;
         monitorPanel.clearData();
-        reportBtn.setVisible(false);
-        decompressBtn.setVisible(false);
-        lastAlgoName = null;
-        lastAlgoParams = null;
-
-        updateRateCombo(rate);
-
-        updateUIForCurrentState();
+        updateRateCombo(sampleRate);
         enableAll(false);
         compressBtn.setEnabled(true);
-        playBtn.setEnabled(true);
-        stopBtn.setEnabled(true);
-        statusLabel.setText("Ready. Loaded: " + file.getName());
-        statusLabel.setForeground(TEXT_SECONDARY);
+        statusLabel.setText("Ready: " + file.getName());
+        clearCompInfo();
     }
 
     private void updateRateCombo(int origRate) {
@@ -397,21 +335,18 @@ public class CompressionPanel extends JPanel {
         return num.isEmpty() ? originalSampleRate : Integer.parseInt(num);
     }
 
-    public void resetAll() {
-        stopPlayback();
-        originalSamples = null; decompressedSamples = null; compressedData = null;
-        currentAlgo = null; currentFile = null;
-        originalSampleRate = 0; selectedSampleRate = 0;
-        monitorPanel.clearData();
-        reportBtn.setVisible(false);
-        decompressBtn.setVisible(false);
-        enableAll(false);
+    private void clearCompInfo() {
+        compSizeVal.setText("\u2014"); compRatioVal.setText("\u2014");
+        compBitRateVal.setText("\u2014"); compTimeVal.setText("\u2014");
         waveformPanel.clear();
-        clearInfo();
-        statusLabel.setText(" ");
     }
 
-    // ─── Actions ──────────────────────────────────────────────────
+    private void enableAll(boolean v) {
+        compressBtn.setEnabled(v); saveBtn.setEnabled(false); reportBtn.setEnabled(false);
+        playBtn.setEnabled(false); stopBtn.setEnabled(false);
+    }
+
+    // ─── Compression Logic ────────────────────────────────────────
 
     private void startCompression() {
         if (originalSamples == null) return;
@@ -423,7 +358,6 @@ public class CompressionPanel extends JPanel {
         if (targetRate != originalSampleRate) {
             toCompress = resample(originalSamples, originalSampleRate, targetRate);
             compressRate = targetRate;
-            statusLabel.setText("Resampling to " + targetRate + " Hz...");
         }
 
         enableAll(false);
@@ -431,7 +365,6 @@ public class CompressionPanel extends JPanel {
         monitorPanel.clearData();
         progressBar.setVisible(true); progressBar.setValue(0);
         statusLabel.setText("Compressing...");
-        statusLabel.setForeground(TEXT_SECONDARY);
 
         int idx = algoCombo.getSelectedIndex();
         switch (idx) {
@@ -452,7 +385,6 @@ public class CompressionPanel extends JPanel {
         final int inputRate = compressRate;
 
         compressionWorker = new SwingWorker<byte[], MonitorData>() {
-            @Override
             protected byte[] doInBackground() throws Exception {
                 int blockSize = inputSamples.length / numBlocks;
                 List<byte[]> blockResults = new ArrayList<>(numBlocks);
@@ -460,21 +392,20 @@ public class CompressionPanel extends JPanel {
 
                 for (int b = 0; b < numBlocks; b++) {
                     if (isCancelled()) return null;
-
                     int start = b * blockSize;
                     int end = (b == numBlocks - 1) ? inputSamples.length : (b + 1) * blockSize;
                     int n = end - start;
-
                     float[] block = new float[n];
                     System.arraycopy(inputSamples, start, block, 0, n);
 
                     byte[] compressedBlock = currentAlgo.compress(block, inputRate);
-
                     blockResults.add(compressedBlock);
                     blockCounts.add(n);
 
                     long inputBytes = n * 2L;
-                    double ratio = (double) compressedBlock.length / inputBytes;
+                    int hdr = currentAlgo.getHeaderSize();
+                    int dataBytes = Math.max(1, compressedBlock.length - hdr);
+                    double ratio = (double) dataBytes / inputBytes;
                     long elapsed = System.currentTimeMillis() - startTime;
                     double elapsedSec = Math.max(0.001, elapsed / 1000.0);
                     double speedKbps = (inputBytes / 1024.0) / elapsedSec;
@@ -486,7 +417,6 @@ public class CompressionPanel extends JPanel {
                 return combined;
             }
 
-            @Override
             protected void process(List<MonitorData> chunks) {
                 MonitorData last = chunks.get(chunks.size() - 1);
                 int pct = (last.blockIndex + 1) * 100 / last.totalBlocks;
@@ -495,39 +425,57 @@ public class CompressionPanel extends JPanel {
                 monitorPanel.addDataPoint(last.ratio, last.speedKbps, last.elapsedMs);
             }
 
-            @Override
             protected void done() {
                 cancelBtn.setVisible(false);
-                if (isCancelled()) {
-                    statusLabel.setText("Compression cancelled");
-                    statusLabel.setForeground(new Color(200, 100, 50));
-                    enableAfterCompression(false);
-                    progressBar.setVisible(false);
-                    return;
-                }
                 try {
+                    if (isCancelled()) {
+                        statusLabel.setText("Cancelled");
+                        progressBar.setVisible(false);
+                        return;
+                    }
                     compressedData = get();
-                    if (compressedData == null) throw new Exception("No data produced");
+                    if (compressedData == null) throw new Exception("No data");
 
                     decompressedSamples = decompressCombined(compressedData);
-
-                    currentState = CompressionPanel.State.DECOMPRESSED;
                     selectedSampleRate = inputRate;
-                    updateUIForCurrentState();
-                    enableAfterCompression(true);
-                    reportBtn.setVisible(true);
+
+                    waveformPanel.setSamples(decompressedSamples,
+                        decompressedSamples.length / (double) inputRate);
+
+                    long origBytes = currentFile != null ? currentFile.length() : (originalSamples.length * 2L);
+                    long compBytes = compressedData.length;
+                    double ratio = origBytes > 0 ? (double) compBytes / origBytes * 100 : 0;
+                    int algoBits = getAlgoBitRate();
+
+                    compSizeVal.setText(formatBytes(compBytes) + " / " + formatBytes(origBytes));
+                    compRatioVal.setText(String.format("%.1f%% (%.1f%% saved)", ratio, 100 - ratio));
+                    compBitRateVal.setText(algoBits + " b/sample");
+                    compTimeVal.setText(compressTimeMs + " ms");
+
+                    saveBtn.setEnabled(true);
+                    reportBtn.setEnabled(true);
+                    playBtn.setEnabled(true);
+                    stopBtn.setEnabled(true);
+
                     progressBar.setValue(100); progressBar.setString("100%");
-                    statusLabel.setText("Done in " + compressTimeMs + "ms | " + lastAlgoName + " " + lastAlgoParams);
-                    statusLabel.setForeground(SUCCESS);
+                    statusLabel.setText("Done: " + formatBytes(compBytes) + " (" + String.format("%.1f%%", ratio) + ")");
+
+                    if (onCompressed != null) {
+                        onCompressed.accept(new CompressionResult(compressedData, currentAlgo,
+                            lastAlgoName, lastAlgoParams, compressTimeMs,
+                            null, inputRate));
+                    }
+
                     new Thread(() -> {
                         try { Thread.sleep(1200); } catch (Exception e) {}
                         SwingUtilities.invokeLater(() -> progressBar.setVisible(false));
                     }).start();
                 } catch (Exception e) {
                     statusLabel.setText("Error: " + e.getMessage());
-                    statusLabel.setForeground(Color.RED);
-                    enableAfterCompression(false);
                     progressBar.setVisible(false);
+                    enableAll(true);
+                } finally {
+                    compressBtn.setEnabled(true);
                 }
             }
         };
@@ -538,65 +486,6 @@ public class CompressionPanel extends JPanel {
         if (compressionWorker != null && !compressionWorker.isDone()) {
             compressionWorker.cancel(true);
             cancelBtn.setVisible(false);
-            statusLabel.setText("Cancelling...");
-            statusLabel.setForeground(new Color(200, 100, 50));
-        }
-    }
-
-    private void resetToOriginal() {
-        if (originalSamples == null) return;
-        stopPlayback();
-        compressedData = null;
-        decompressedSamples = null;
-        currentAlgo = null;
-        currentState = State.ORIGINAL;
-        selectedSampleRate = originalSampleRate;
-        rateCombo.setSelectedIndex(0);
-        monitorPanel.clearData();
-        reportBtn.setVisible(false);
-        decompressBtn.setVisible(false);
-        updateUIForCurrentState();
-        compressBtn.setEnabled(true);
-        saveBtn.setEnabled(false);
-        exportBtn.setEnabled(false);
-        showDecompBtn.setEnabled(false);
-        playDecompressedBtn.setEnabled(false);
-        playBtn.setEnabled(true);
-        stopBtn.setEnabled(true);
-        statusLabel.setText("Reset to original");
-        statusLabel.setForeground(TEXT_SECONDARY);
-    }
-
-    private void performDecompress() {
-        if (compressedData == null || currentAlgo == null) return;
-        try {
-            statusLabel.setText("Decompressing...");
-            statusLabel.setForeground(TEXT_SECONDARY);
-            decompressedSamples = decompressCombined(compressedData);
-            if (decompressedSamples == null) throw new Exception("Decompression returned null");
-
-            if (originalSamples == null) {
-                originalSamples = decompressedSamples;
-                originalSampleRate = selectedSampleRate > 0 ? selectedSampleRate : 44100;
-            }
-
-            currentState = CompressionPanel.State.DECOMPRESSED;
-            decompressBtn.setVisible(false);
-            reportBtn.setVisible(true);
-            updateUIForCurrentState();
-            saveBtn.setEnabled(true);
-            exportBtn.setEnabled(true);
-            playBtn.setEnabled(true);
-            stopBtn.setEnabled(true);
-            showOrigBtn.setEnabled(originalSamples != null);
-            showDecompBtn.setEnabled(true);
-            playDecompressedBtn.setEnabled(true);
-            statusLabel.setText("Decompressed: " + formatBytes(decompressedSamples.length * 2L) + " | "
-                + lastAlgoName + " " + lastAlgoParams);
-            statusLabel.setForeground(SUCCESS);
-        } catch (Exception e) {
-            statusLabel.setText("Decompress error: " + e.getMessage());
-            statusLabel.setForeground(Color.RED);
         }
     }
 
@@ -618,7 +507,7 @@ public class CompressionPanel extends JPanel {
         return result;
     }
 
-    private byte[] combineBlocks(List<byte[]> blockResults, List<Integer> blockCounts, int rate) {
+    byte[] combineBlocks(List<byte[]> blockResults, List<Integer> blockCounts, int rate) {
         int numBlocks = blockResults.size();
         int totalSamples = 0;
         int totalSize = HEADER_SIZE;
@@ -650,38 +539,30 @@ public class CompressionPanel extends JPanel {
             System.arraycopy(blk, 0, combined, offset, blk.length);
             offset += blk.length;
         }
-
         return combined;
     }
 
-    private float[] decompressCombined(byte[] data) {
+    float[] decompressCombined(byte[] data) {
         int magic = bytesToInt(data, 0);
         if (magic != MAGIC && magic != MAGIC_OLD) {
             if (currentAlgo != null) return currentAlgo.decompress(data);
             throw new RuntimeException("Unknown format");
         }
-
         boolean oldFmt = magic == MAGIC_OLD;
         int hdrSize = oldFmt ? HEADER_SIZE_OLD : HEADER_SIZE;
         int numBlocks = bytesToInt(data, oldFmt ? 16 : 20);
-        int sampleRate = oldFmt ? 44100 : bytesToInt(data, 16);
-        selectedSampleRate = sampleRate;
+        selectedSampleRate = oldFmt ? 44100 : bytesToInt(data, 16);
 
         List<float[]> allBlocks = new ArrayList<>(numBlocks);
         int offset = hdrSize;
-
         for (int b = 0; b < numBlocks; b++) {
             int blockLen = bytesToInt(data, offset);
             offset += 4;
-
             byte[] blockData = new byte[blockLen];
             System.arraycopy(data, offset, blockData, 0, blockLen);
             offset += blockLen;
-
-            float[] decomp = currentAlgo.decompress(blockData);
-            allBlocks.add(decomp);
+            allBlocks.add(currentAlgo.decompress(blockData));
         }
-
         int total = 0;
         for (float[] blk : allBlocks) total += blk.length;
         float[] result = new float[total];
@@ -693,199 +574,29 @@ public class CompressionPanel extends JPanel {
         return result;
     }
 
-    private void loadCompressed() {
-        JFileChooser fc = new JFileChooser(currentFile != null ? currentFile.getParent() : ".");
-        fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Compressed Audio (*.compressed)", "compressed"));
-        if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
-        try {
-            byte[] data = java.nio.file.Files.readAllBytes(fc.getSelectedFile().toPath());
-            if (data.length < 12) throw new Exception("File too small");
-
-            int magic = bytesToInt(data, 0);
-
-            if (magic == MAGIC || magic == MAGIC_OLD) {
-                int algoId = bytesToInt(data, 4);
-                int nSamples = bytesToInt(data, 8);
-                int param = bytesToInt(data, 12);
-                switch (algoId) {
-                    case 1: currentAlgo = new NonlinearQuantization(param); lastAlgoName = "Nonlinear Quantization"; break;
-                    case 2: currentAlgo = new DPCM(param); lastAlgoName = "DPCM"; break;
-                    case 3: { double st = param / 100000.0; currentAlgo = new AdaptiveDeltaModulation(st <= 0 ? 0.01 : st); lastAlgoName = "Adaptive Delta Modulation"; break; }
-                    case 4: { double st = param / 100000.0; currentAlgo = new DeltaModulation(st <= 0 ? 0.01 : st); lastAlgoName = "Delta Modulation"; break; }
-                    case 5: currentAlgo = new PredictiveDifferentialCoding(param); lastAlgoName = "Predictive Differential Coding"; break;
-                    default: throw new Exception("Unknown algorithm ID: " + algoId);
-                }
-                lastAlgoParams = currentAlgo.getParametersSummary();
-                compressedData = data;
-                decompressedSamples = null;
-            } else {
-                if (data.length < 12) throw new Exception("File too small");
-                int algoId = bytesToInt(data, 0);
-                int nSamples = bytesToInt(data, 4);
-                switch (algoId) {
-                    case 1: currentAlgo = new NonlinearQuantization(bytesToInt(data, 8)); lastAlgoName = "Nonlinear Quantization"; break;
-                    case 2: currentAlgo = new DPCM(bytesToInt(data, 8)); lastAlgoName = "DPCM"; break;
-                    case 3: { double st = bytesToInt(data, 8) / 100000.0; currentAlgo = new AdaptiveDeltaModulation(st <= 0 ? 0.01 : st); lastAlgoName = "Adaptive Delta Modulation"; break; }
-                    case 4: { double st = bytesToInt(data, 8) / 100000.0; currentAlgo = new DeltaModulation(st <= 0 ? 0.01 : st); lastAlgoName = "Delta Modulation"; break; }
-                    case 5: currentAlgo = new PredictiveDifferentialCoding(bytesToInt(data, 8)); lastAlgoName = "Predictive Differential Coding"; break;
-                    default: throw new Exception("Unknown algorithm ID: " + algoId);
-                }
-                lastAlgoParams = currentAlgo.getParametersSummary();
-                compressedData = data;
-                decompressedSamples = null;
-            }
-
-            currentFile = fc.getSelectedFile();
-            currentState = State.ORIGINAL;
-            monitorPanel.clearData();
-            decompressBtn.setVisible(true);
-            reportBtn.setVisible(false);
-            waveformPanel.clear();
-            compressBtn.setEnabled(originalSamples != null);
-            saveBtn.setEnabled(true); exportBtn.setEnabled(false);
-            playBtn.setEnabled(false); stopBtn.setEnabled(false);
-            showOrigBtn.setEnabled(originalSamples != null);
-            showDecompBtn.setEnabled(false);
-            playDecompressedBtn.setEnabled(false);
-            statusLabel.setText("Loaded: " + fc.getSelectedFile().getName() + " \u2014 Click \"Decompress\" to view");
-            statusLabel.setForeground(new Color(200, 140, 40));
-        } catch (Exception e) {
-            statusLabel.setText("Error: " + e.getMessage());
-            statusLabel.setForeground(Color.RED);
-        }
+    static int bytesToInt(byte[] b, int off) {
+        return ((b[off] & 0xFF) << 24) | ((b[off+1] & 0xFF) << 16) | ((b[off+2] & 0xFF) << 8) | (b[off+3] & 0xFF);
     }
 
-    private void saveCompressedFile() {
-        if (compressedData == null || currentFile == null) return;
-        JFileChooser fc = new JFileChooser(currentFile.getParent());
-        String n = currentFile.getName(); int d = n.lastIndexOf('.');
-        fc.setSelectedFile(new File((d > 0 ? n.substring(0, d) : n) + ".compressed"));
-        if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
-            try {
-                java.nio.file.Files.write(fc.getSelectedFile().toPath(), compressedData);
-                statusLabel.setText("Saved: " + fc.getSelectedFile().getName());
-                statusLabel.setForeground(SUCCESS);
-            } catch (Exception e) {
-                statusLabel.setText("Save error: " + e.getMessage());
-                statusLabel.setForeground(Color.RED);
-            }
-        }
-    }
-
-    private void exportWav() {
-        if (decompressedSamples == null || currentFile == null) return;
-        JFileChooser fc = new JFileChooser(currentFile.getParent());
-        String n = currentFile.getName(); int d = n.lastIndexOf('.');
-        fc.setSelectedFile(new File((d > 0 ? n.substring(0, d) : n) + "_decompressed.wav"));
-        if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
-            try {
-                AudioFormat fmt = new AudioFormat(selectedSampleRate, 16, 1, true, false);
-                byte[] pcm = new byte[decompressedSamples.length * 2];
-                for (int i = 0; i < decompressedSamples.length; i++) {
-                    short v = (short) (Math.max(-1f, Math.min(1f, decompressedSamples[i])) * 32767);
-                    pcm[i*2] = (byte) v; pcm[i*2+1] = (byte) (v >> 8);
-                }
-                AudioSystem.write(new AudioInputStream(new java.io.ByteArrayInputStream(pcm), fmt, decompressedSamples.length),
-                    AudioFileFormat.Type.WAVE, fc.getSelectedFile());
-                statusLabel.setText("Exported WAV");
-                statusLabel.setForeground(SUCCESS);
-            } catch (Exception e) {
-                statusLabel.setText("Export error: " + e.getMessage());
-                statusLabel.setForeground(Color.RED);
-            }
-        }
+    static byte[] intToBytes(int v) {
+        return new byte[]{(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v};
     }
 
     private int getAlgoBitRate() {
-        if (currentAlgo instanceof NonlinearQuantization) {
-            int lev = ((NonlinearQuantization) currentAlgo).getLevels();
-            return (int) Math.ceil(Math.log(lev) / Math.log(2));
-        }
-        if (currentAlgo instanceof DPCM) {
-            int lev = ((DPCM) currentAlgo).getLevels();
-            return (int) Math.ceil(Math.log(lev) / Math.log(2));
-        }
+        if (currentAlgo instanceof NonlinearQuantization)
+            return (int) Math.ceil(Math.log(((NonlinearQuantization) currentAlgo).getLevels()) / Math.log(2));
+        if (currentAlgo instanceof DPCM)
+            return (int) Math.ceil(Math.log(((DPCM) currentAlgo).getLevels()) / Math.log(2));
+        if (currentAlgo instanceof PredictiveDifferentialCoding)
+            return (int) Math.ceil(Math.log(((PredictiveDifferentialCoding) currentAlgo).getLevels()) / Math.log(2));
         if (currentAlgo instanceof AdaptiveDeltaModulation) return 1;
         if (currentAlgo instanceof DeltaModulation) return 1;
-        if (currentAlgo instanceof PredictiveDifferentialCoding) {
-            int lev = ((PredictiveDifferentialCoding) currentAlgo).getLevels();
-            return (int) Math.ceil(Math.log(lev) / Math.log(2));
-        }
         return 16;
     }
 
-    private void showReport() {
-        if (compressedData == null || originalSamples == null) return;
+    // ─── Playback ────────────────────────────────────────────────
 
-        long origBytes = originalSampleRate > 0 ? (long) (originalSamples.length * 2L) : 0;
-        long compBytes = compressedData.length;
-        double spaceSaving = origBytes > 0 ? (1.0 - (double) compBytes / origBytes) * 100 : 0;
-        double origDurationSec = originalSampleRate > 0 ? originalSamples.length / (double) originalSampleRate : 0;
-        double compDurationSec = decompressedSamples != null && selectedSampleRate > 0 ? decompressedSamples.length / (double) selectedSampleRate : 0;
-        int algoBitRate = getAlgoBitRate();
-
-        String algo = lastAlgoName != null ? lastAlgoName : (currentAlgo != null ? currentAlgo.getName() : "Unknown");
-        String params = lastAlgoParams != null ? lastAlgoParams : (currentAlgo != null ? currentAlgo.getParametersSummary() : "");
-
-        String report = ""
-            + "=== Compression Report ===\n\n"
-            + "Algorithm: " + algo + "\n"
-            + "Algorithm Settings: " + params + "\n"
-            + "Sampling Rate: " + selectedSampleRate + " Hz\n"
-            + "Sample Bit Rate: " + algoBitRate + " bits/sample\n\n"
-            + "Before Compression:\n"
-            + "  Size: " + formatBytes(origBytes) + "\n"
-            + "  Duration: " + formatDuration(origDurationSec) + "\n\n"
-            + "After Compression:\n"
-            + "  Size: " + formatBytes(compBytes) + "\n"
-            + "  Duration: " + formatDuration(compDurationSec) + "\n\n"
-            + "Space Saving: " + String.format("%.2f%%", spaceSaving) + "\n"
-            + "Relative Size: " + String.format("%.1f%%", (double) compBytes / origBytes * 100) + "\n"
-            + "Time Taken: " + compressTimeMs + " ms (" + String.format("%.2f", compressTimeMs / 1000.0) + " s)\n";
-
-        JTextArea ta = new JTextArea(report);
-        ta.setFont(new Font("Monospaced", Font.PLAIN, 12));
-        ta.setEditable(false);
-        ta.setBackground(new Color(245, 247, 250));
-        ta.setBorder(new EmptyBorder(12, 12, 12, 12));
-
-        JScrollPane sp = new JScrollPane(ta);
-        sp.setPreferredSize(new Dimension(460, 340));
-
-        JOptionPane.showMessageDialog(this, sp, "Compression Report", JOptionPane.PLAIN_MESSAGE);
-    }
-
-    private void playCurrent() {
-        stopPlayback();
-        float[] src = currentState == State.ORIGINAL ? originalSamples : decompressedSamples;
-        if (src == null) return;
-        int playRate = currentState == State.ORIGINAL ? originalSampleRate : selectedSampleRate;
-        playing = true;
-        playThread = new Thread(() -> {
-            try {
-                AudioFormat fmt = new AudioFormat(playRate, 16, 1, true, false);
-                byte[] pcm = new byte[src.length * 2];
-                for (int i = 0; i < src.length; i++) {
-                    short v = (short) (Math.max(-1f, Math.min(1f, src[i])) * 32767);
-                    pcm[i*2] = (byte) v; pcm[i*2+1] = (byte) (v >> 8);
-                }
-                DataLine.Info inf = new DataLine.Info(SourceDataLine.class, fmt);
-                playLine = (SourceDataLine) AudioSystem.getLine(inf);
-                playLine.open(fmt); playLine.start();
-                int off = 0;
-                while (playing && off < pcm.length) {
-                    int chk = Math.min(4096, pcm.length - off);
-                    playLine.write(pcm, off, chk);
-                    off += chk;
-                }
-                if (playing) playLine.drain();
-            } catch (Exception e) { e.printStackTrace(); }
-            finally { if (playLine != null) { playLine.close(); playLine = null; } playing = false; }
-        });
-        playThread.start();
-    }
-
-    private void playDecompressed() {
+    private void playCompressed() {
         if (decompressedSamples == null) return;
         stopPlayback();
         playing = true;
@@ -921,109 +632,108 @@ public class CompressionPanel extends JPanel {
         if (playThread != null) { try { playThread.join(500); } catch (Exception e) {} playThread = null; }
     }
 
-    private void showOriginal() {
-        if (originalSamples == null) return;
-        currentState = State.ORIGINAL;
-        updateUIForCurrentState();
-        statusLabel.setText("Showing original audio");
-    }
+    // ─── Save / Report ──────────────────────────────────────────
 
-    private void showDecompressed() {
-        if (decompressedSamples == null) return;
-        currentState = State.DECOMPRESSED;
-        updateUIForCurrentState();
-        statusLabel.setText("Showing decompressed audio");
-    }
+    private void saveAs() {
+        if (compressedData == null || currentFile == null) return;
+        JFileChooser fc = new JFileChooser(currentFile.getParent());
+        String n = currentFile.getName(); int d = n.lastIndexOf('.');
+        String baseName = d > 0 ? n.substring(0, d) : n;
+        fc.setDialogTitle("Save As");
 
-    // ─── UI Updates ──────────────────────────────────────────────
+        javax.swing.filechooser.FileNameExtensionFilter compFilter =
+            new javax.swing.filechooser.FileNameExtensionFilter("Compressed Audio (*.compressed)", "compressed");
+        javax.swing.filechooser.FileNameExtensionFilter wavFilter =
+            new javax.swing.filechooser.FileNameExtensionFilter("WAV Audio (*.wav)", "wav");
+        javax.swing.filechooser.FileNameExtensionFilter aiffFilter =
+            new javax.swing.filechooser.FileNameExtensionFilter("AIFF Audio (*.aiff)", "aiff");
+        javax.swing.filechooser.FileNameExtensionFilter auFilter =
+            new javax.swing.filechooser.FileNameExtensionFilter("AU Audio (*.au)", "au");
 
-    private void updateUIForCurrentState() {
-        float[] src = currentState == State.ORIGINAL ? originalSamples : decompressedSamples;
-        if (src == null) return;
-        int rate = currentState == State.ORIGINAL ? originalSampleRate : selectedSampleRate;
-        if (rate <= 0) rate = 44100;
-        double dur = src.length / (double) rate;
-        waveformPanel.setSamples(src, dur);
+        fc.addChoosableFileFilter(compFilter);
+        fc.addChoosableFileFilter(wavFilter);
+        fc.addChoosableFileFilter(aiffFilter);
+        fc.addChoosableFileFilter(auFilter);
+        fc.setFileFilter(wavFilter);
+        fc.setSelectedFile(new File(baseName + ".wav"));
 
-        String stateTag = currentState == State.ORIGINAL ? "Original" : "Decompressed";
-        long bytes = src.length * 2L;
-        int br = rate * 16;
-        currSizeVal.setText(formatBytes(bytes) + " (" + stateTag + ")");
-        currDurVal.setText(formatDuration(dur));
-        currSrVal.setText(String.format("%.0f Hz", (float) rate));
-        currChVal.setText("Mono");
-        currBrVal.setText(br + " bps (" + (br / 1000) + " kbps)");
-        currEncVal.setText("PCM " + stateTag);
-
-        if (originalSamples != null && decompressedSamples != null && currentState == State.DECOMPRESSED) {
-            long origB = originalSamples.length * 2L;
-            long decompB = decompressedSamples.length * 2L;
-            long diffB = decompB - origB;
-            String sign = diffB >= 0 ? "+" : "";
-            diffSizeVal.setText(sign + formatBytes(diffB) + " vs original");
-            diffSizeVal.setForeground(diffB > 0 ? new Color(200, 80, 60) : SUCCESS);
-            double ratio = origB > 0 ? (double) decompB / origB * 100 : 0;
-            diffRatioVal.setText(String.format("(%.1f%% of original)", ratio));
-        } else {
-            diffSizeVal.setText("\u2014");
-            diffSizeVal.setForeground(TEXT_SECONDARY);
-            diffRatioVal.setText("");
-        }
-
-        if (compressedData != null && originalSamples != null) {
-            long origB = originalSamples.length * 2L;
-            long compB = compressedData.length;
-            double cr = origB > 0 ? (double) compB / origB * 100 : 0;
-            String algo = lastAlgoName != null ? lastAlgoName : (currentAlgo != null ? currentAlgo.getName() : "");
-            String pars = lastAlgoParams != null ? " " + lastAlgoParams : "";
-            statusLabel.setText("Compression: " + formatBytes(compB) + " / " + formatBytes(origB)
-                + " = " + String.format("%.1f%%", cr) + " | " + algo + pars);
+        if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+            File out = fc.getSelectedFile();
+            javax.swing.filechooser.FileFilter sel = fc.getFileFilter();
+            try {
+                if (sel == compFilter) {
+                    File f = out.getName().toLowerCase().endsWith(".compressed") ? out : new File(out.getPath() + ".compressed");
+                    java.nio.file.Files.write(f.toPath(), compressedData);
+                    statusLabel.setText("Saved: " + f.getName());
+                } else if (sel == aiffFilter) {
+                    File f = out.getName().toLowerCase().endsWith(".aiff") ? out : new File(out.getPath() + ".aiff");
+                    writeAudioFile(f, AudioFileFormat.Type.AIFF);
+                    statusLabel.setText("Saved: " + f.getName());
+                } else if (sel == auFilter) {
+                    File f = out.getName().toLowerCase().endsWith(".au") ? out : new File(out.getPath() + ".au");
+                    writeAudioFile(f, AudioFileFormat.Type.AU);
+                    statusLabel.setText("Saved: " + f.getName());
+                } else {
+                    File f = out.getName().toLowerCase().endsWith(".wav") ? out : new File(out.getPath() + ".wav");
+                    writeAudioFile(f, AudioFileFormat.Type.WAVE);
+                    statusLabel.setText("Saved: " + f.getName());
+                }
+            } catch (Exception e) {
+                statusLabel.setText("Save error: " + e.getMessage());
+            }
         }
     }
 
-    private void clearInfo() {
-        JLabel[] ls = {currSizeVal, currDurVal, currSrVal, currChVal, currBrVal, currEncVal};
-        for (JLabel l : ls) l.setText("\u2014");
-        diffSizeVal.setText("\u2014"); diffRatioVal.setText("");
+    private void writeAudioFile(File out, AudioFileFormat.Type type) throws Exception {
+        if (decompressedSamples == null) throw new Exception("No decompressed audio available");
+        int rate = selectedSampleRate > 0 ? selectedSampleRate : 44100;
+        AudioFormat fmt = new AudioFormat(rate, 16, 1, true, false);
+        byte[] pcm = new byte[decompressedSamples.length * 2];
+        for (int i = 0; i < decompressedSamples.length; i++) {
+            short v = (short) (Math.max(-1f, Math.min(1f, decompressedSamples[i])) * 32767);
+            pcm[i*2] = (byte) v; pcm[i*2+1] = (byte) (v >> 8);
+        }
+        java.io.ByteArrayInputStream bais = new java.io.ByteArrayInputStream(pcm);
+        AudioSystem.write(new AudioInputStream(bais, fmt, decompressedSamples.length), type, out);
     }
 
-    private void enableAll(boolean v) {
-        compressBtn.setEnabled(v); playBtn.setEnabled(v); stopBtn.setEnabled(v);
-        showOrigBtn.setEnabled(v); showDecompBtn.setEnabled(v);
-        playDecompressedBtn.setEnabled(v && decompressedSamples != null);
-        saveBtn.setEnabled(false); exportBtn.setEnabled(false);
-        resetBtn.setEnabled(v);
+    private void showReport() {
+        if (compressedData == null || originalSamples == null) return;
+        long origBytes = currentFile != null ? currentFile.length() : (originalSamples.length * 2L);
+        long compBytes = compressedData.length;
+        double spaceSaving = origBytes > 0 ? (1.0 - (double) compBytes / origBytes) * 100 : 0;
+        double origDurationSec = originalSampleRate > 0 ? originalSamples.length / (double) originalSampleRate : 0;
+        double compDurationSec = decompressedSamples != null && selectedSampleRate > 0
+            ? decompressedSamples.length / (double) selectedSampleRate : 0;
+        int algoBitRate = getAlgoBitRate();
+
+        String report = ""
+            + "=== Compression Report ===\n\n"
+            + "Algorithm: " + lastAlgoName + "\n"
+            + "Algorithm Settings: " + lastAlgoParams + "\n"
+            + "Sampling Rate: " + selectedSampleRate + " Hz\n"
+            + "Sample Bit Rate: " + algoBitRate + " bits/sample\n\n"
+            + "Before Compression:\n"
+            + "  Size: " + formatBytes(origBytes) + "\n"
+            + "  Duration: " + formatDuration(origDurationSec) + "\n\n"
+            + "After Compression:\n"
+            + "  Size: " + formatBytes(compBytes) + "\n"
+            + "  Duration: " + formatDuration(compDurationSec) + "\n\n"
+            + "Space Saving: " + String.format("%.2f%%", spaceSaving) + "\n"
+            + "Relative Size: " + String.format("%.1f%%", (double) compBytes / origBytes * 100) + "\n"
+            + "Time Taken: " + compressTimeMs + " ms\n";
+
+        JTextArea ta = new JTextArea(report);
+        ta.setFont(new Font("Monospaced", Font.PLAIN, 11));
+        ta.setEditable(false);
+        ta.setBackground(new Color(245, 247, 250));
+        ta.setBorder(new EmptyBorder(10, 10, 10, 10));
+        JScrollPane sp = new JScrollPane(ta);
+        sp.setPreferredSize(new Dimension(420, 300));
+        JOptionPane.showMessageDialog(this, sp, "Compression Report", JOptionPane.PLAIN_MESSAGE);
     }
 
-    private void enableAfterCompression(boolean success) {
-        compressBtn.setEnabled(true);
-        saveBtn.setEnabled(success);
-        exportBtn.setEnabled(success);
-        playBtn.setEnabled(true);
-        stopBtn.setEnabled(true);
-        showOrigBtn.setEnabled(originalSamples != null);
-        showDecompBtn.setEnabled(success && decompressedSamples != null);
-        playDecompressedBtn.setEnabled(success && decompressedSamples != null);
-        resetBtn.setEnabled(originalSamples != null);
-    }
-
-    private void setInitialState() {
-        enableAll(false);
-        clearInfo();
-        waveformPanel.clear();
-        monitorPanel.clearData();
-        reportBtn.setVisible(false);
-        decompressBtn.setVisible(false);
-        statusLabel.setText(" ");
-    }
-
-    private int bytesToInt(byte[] b, int off) {
-        return ((b[off] & 0xFF) << 24) | ((b[off+1] & 0xFF) << 16) | ((b[off+2] & 0xFF) << 8) | (b[off+3] & 0xFF);
-    }
-
-    private byte[] intToBytes(int v) {
-        return new byte[]{(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v};
-    }
+    // ─── Helpers ──────────────────────────────────────────────────
 
     private String formatBytes(long bytes) {
         if (bytes < 1024) return bytes + " B";
@@ -1034,5 +744,16 @@ public class CompressionPanel extends JPanel {
     private String formatDuration(double seconds) {
         if (seconds <= 0) return "\u2014";
         return String.format("%d:%02d", (int)(seconds/60), (int)(seconds%60));
+    }
+
+    private void setInitialState() {
+        enableAll(false);
+        clearCompInfo();
+        monitorPanel.clearData();
+        statusLabel.setText(" ");
+    }
+
+    public void cleanUp() {
+        stopPlayback();
     }
 }

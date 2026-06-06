@@ -146,10 +146,11 @@ public class MonitorPanel extends JPanel {
             g2.drawString("0", padLeft - 16, ySpeed + speedH - fm.getHeight() - 2);
         }
 
-        // 100% reference line at top edge of ratio chart
+        // 100% reference line at top of chart (where ratio=1.0 bar reaches)
         g2.setColor(LINE_100);
-        g2.setStroke(new BasicStroke(1f));
-        g2.drawLine(padLeft + 2, yRatio + 2, padLeft + drawW - 2, yRatio + 2);
+        float[] dash = {4f, 4f};
+        g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_BEVEL, 0, dash, 0));
+        g2.drawLine(padLeft + 2, yRatio, padLeft + drawW - 2, yRatio);
 
         g2.dispose();
     }

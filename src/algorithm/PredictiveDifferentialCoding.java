@@ -116,4 +116,6 @@ public class PredictiveDifferentialCoding extends CompressionAlgorithm {
     }
 
     public int getLevels() { return levels; }
+
+    public int getHeaderSize() { return 20; }
 }

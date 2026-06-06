@@ -97,4 +97,6 @@ public class DPCM extends CompressionAlgorithm {
     }
 
     public int getLevels() { return levels; }
+
+    public int getHeaderSize() { return 16; }
 }

@@ -15,6 +15,8 @@ public abstract class CompressionAlgorithm {
 
     public abstract String getParametersSummary();
 
+    public int getHeaderSize() { return 12; }
+
     protected byte[] intToBytes(int v) {
         return new byte[]{(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v};
     }
