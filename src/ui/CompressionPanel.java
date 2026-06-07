@@ -16,7 +16,7 @@ public class CompressionPanel extends JPanel {
     private JSpinner nlLevelsSpinner, dpcmLevelsSpinner, admStepSpinner, dmStepSpinner, pdcLevelsSpinner;
     private JPanel paramsCard;
     private CardLayout paramsLayout;
-    private JButton compressBtn, cancelBtn, saveBtn, reportBtn, playBtn, stopBtn;
+    private JButton compressBtn, cancelBtn, loadBtn, resetBtn, saveBtn, reportBtn, playBtn, stopBtn;
     private JProgressBar progressBar;
     private JLabel statusLabel;
     private JLabel compSizeVal, compRatioVal, compTimeVal, compBitRateVal;
@@ -234,6 +234,8 @@ public class CompressionPanel extends JPanel {
         JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         p.setBackground(BG_CARD);
 
+        loadBtn = btn("Load .compressed", new Color(140, 100, 180));
+        resetBtn = btn("Reset", new Color(160, 120, 100));
         compressBtn = btn("Compress", ACCENT);
         cancelBtn = btn("Cancel", CANCEL_BG);
         cancelBtn.setVisible(false);
@@ -246,6 +248,8 @@ public class CompressionPanel extends JPanel {
         stopBtn = btn("Stop", new Color(220, 70, 60));
         stopBtn.setEnabled(false);
 
+        loadBtn.addActionListener(e -> loadCompressedFile());
+        resetBtn.addActionListener(e -> resetAll());
         compressBtn.addActionListener(e -> startCompression());
         cancelBtn.addActionListener(e -> cancelCompression());
         saveBtn.addActionListener(e -> saveAs());
@@ -253,6 +257,7 @@ public class CompressionPanel extends JPanel {
         playBtn.addActionListener(e -> playCompressed());
         stopBtn.addActionListener(e -> stopPlayback());
 
+        p.add(loadBtn); p.add(resetBtn);
         p.add(compressBtn); p.add(cancelBtn);
         p.add(playBtn); p.add(stopBtn);
         p.add(saveBtn); p.add(reportBtn);
@@ -725,6 +730,92 @@ public class CompressionPanel extends JPanel {
         if (currentAlgo instanceof AdaptiveDeltaModulation) return 1;
         if (currentAlgo instanceof DeltaModulation) return 1;
         return 16;
+    }
+
+    // ─── Load Compressed ─────────────────────────────────────────
+
+    private void loadCompressedFile() {
+        JFileChooser fc = new JFileChooser(currentFile != null ? currentFile.getParent() : ".");
+        fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Compressed Audio (*.compressed)", "compressed"));
+        if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+
+        try {
+            byte[] data = java.nio.file.Files.readAllBytes(fc.getSelectedFile().toPath());
+            if (data.length < 12) throw new Exception("File too small");
+
+            resetAll();
+
+            int magic = bytesToInt(data, 0);
+
+            if (magic == MAGIC || magic == MAGIC_OLD) {
+                int algoId = bytesToInt(data, 4);
+                int nSamples = bytesToInt(data, 8);
+                int param = bytesToInt(data, 12);
+                boolean oldFmt = magic == MAGIC_OLD;
+                int rate = oldFmt ? 44100 : bytesToInt(data, 16);
+                selectedSampleRate = rate;
+
+                switch (algoId) {
+                    case 1: currentAlgo = new NonlinearQuantization(param); lastAlgoName = "Nonlinear Quantization"; break;
+                    case 2: currentAlgo = new DPCM(param); lastAlgoName = "Differential Pulse Code Modulation"; break;
+                    case 3: { double st = param / 100000.0; currentAlgo = new AdaptiveDeltaModulation(st <= 0 ? 0.01 : st); lastAlgoName = "Adaptive Delta Modulation"; break; }
+                    case 4: { double st = param / 100000.0; currentAlgo = new DeltaModulation(st <= 0 ? 0.01 : st); lastAlgoName = "Delta Modulation"; break; }
+                    case 5: currentAlgo = new PredictiveDifferentialCoding(param); lastAlgoName = "Predictive Differential Coding"; break;
+                    default: throw new Exception("Unknown algorithm ID: " + algoId);
+                }
+                lastAlgoParams = currentAlgo.getParametersSummary();
+                compressedData = data;
+            } else {
+                int algoId = bytesToInt(data, 0);
+                int nSamples = bytesToInt(data, 4);
+                int param = bytesToInt(data, 8);
+                selectedSampleRate = 44100;
+                switch (algoId) {
+                    case 1: currentAlgo = new NonlinearQuantization(param); lastAlgoName = "Nonlinear Quantization"; break;
+                    case 2: currentAlgo = new DPCM(param); lastAlgoName = "Differential Pulse Code Modulation"; break;
+                    case 3: { double st = param / 100000.0; currentAlgo = new AdaptiveDeltaModulation(st <= 0 ? 0.01 : st); lastAlgoName = "Adaptive Delta Modulation"; break; }
+                    case 4: { double st = param / 100000.0; currentAlgo = new DeltaModulation(st <= 0 ? 0.01 : st); lastAlgoName = "Delta Modulation"; break; }
+                    case 5: currentAlgo = new PredictiveDifferentialCoding(param); lastAlgoName = "Predictive Differential Coding"; break;
+                    default: throw new Exception("Unknown algorithm ID: " + algoId);
+                }
+                lastAlgoParams = currentAlgo.getParametersSummary();
+                compressedData = data;
+            }
+
+            decompressedSamples = decompressCombined(compressedData);
+            currentFile = fc.getSelectedFile();
+
+            waveformPanel.setSamples(decompressedSamples,
+                decompressedSamples.length / (double) selectedSampleRate);
+
+            long origBytes = originalSamples != null ? originalSamples.length * 2L : compressedData.length * 10L;
+            long compBytes = compressedData.length;
+            double ratio = origBytes > 0 ? (double) compBytes / origBytes * 100 : 0;
+
+            compSizeVal.setText(formatBytes(compBytes) + " / " + formatBytes(origBytes));
+            compRatioVal.setText(String.format("%.1f%% (%.1f%% saved)", ratio, 100 - ratio));
+            compBitRateVal.setText(currentAlgo.getParametersSummary() + " (" + getAlgoBitRate() + " b/sample)");
+            compTimeVal.setText("\u2014");
+
+            saveBtn.setEnabled(true);
+            reportBtn.setEnabled(false);
+            playBtn.setEnabled(true);
+            stopBtn.setEnabled(true);
+            statusLabel.setText("Loaded: " + currentFile.getName());
+
+            if (originalSamples != null) {
+                int origBR = originalSampleRate * 16;
+                int compBR = selectedSampleRate * getAlgoBitRate();
+                long origSampBytes = originalSamples.length * 2L;
+                long decompSampBytes = decompressedSamples.length * 2L;
+                lastMetrics = new QualityMetrics(originalSamples, decompressedSamples,
+                    origBR, compBR, origSampBytes, decompSampBytes);
+                displayMetrics();
+            }
+        } catch (Exception e) {
+            statusLabel.setText("Error: " + e.getMessage());
+            statusLabel.setForeground(Color.RED);
+        }
     }
 
     // ─── Playback ────────────────────────────────────────────────

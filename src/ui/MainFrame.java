@@ -11,7 +11,6 @@ import mmproject.audio.AudioPlayer;
 public class MainFrame extends JFrame {
     private LeftPanel leftPanel;
     private CompressionPanel compressionPanel;
-    private DecompressionPanel decompressionPanel;
     private AudioPlayer audioPlayer;
 
     private float[] originalSamples;
@@ -40,14 +39,7 @@ public class MainFrame extends JFrame {
 
         leftPanel = new LeftPanel(this::loadAudioFile);
 
-        compressionPanel = new CompressionPanel(result -> {
-            decompressionPanel.setCompressedResult(
-                result.compressedData, result.algo,
-                result.algoName, result.algoParams, result.timeMs,
-                result.decompressedSamples, result.sampleRate);
-        });
-
-        decompressionPanel = new DecompressionPanel();
+        compressionPanel = new CompressionPanel(result -> {});
 
         JSplitPane hSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, leftPanel, createRightPanel());
         hSplit.setResizeWeight(0.28);
@@ -104,20 +96,12 @@ public class MainFrame extends JFrame {
         currentFile = null;
         leftPanel.clearAll();
         compressionPanel.resetAll();
-        decompressionPanel.clearAll();
     }
 
     private JPanel createRightPanel() {
         JPanel right = new JPanel(new BorderLayout(0, 6));
         right.setBackground(BG_MAIN);
-
-        JSplitPane vSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, compressionPanel, decompressionPanel);
-        vSplit.setResizeWeight(0.55);
-        vSplit.setDividerSize(6);
-        vSplit.setBorder(null);
-        vSplit.setBackground(BG_MAIN);
-
-        right.add(vSplit, BorderLayout.CENTER);
+        right.add(compressionPanel, BorderLayout.CENTER);
         return right;
     }
 
@@ -130,7 +114,6 @@ public class MainFrame extends JFrame {
         leftPanel.showLoading();
         leftPanel.clearAll();
         compressionPanel.cleanUp();
-        decompressionPanel.clearAll();
 
         SwingWorker<Void, Void> worker = new SwingWorker<Void, Void>() {
             protected Void doInBackground() {
@@ -156,7 +139,6 @@ public class MainFrame extends JFrame {
 
                     leftPanel.setAudio(originalSamples, originalSampleRate, file);
                     compressionPanel.setOriginal(originalSamples, originalSampleRate, file);
-                    decompressionPanel.setOriginal(originalSamples, originalSampleRate, file);
 
                     String[] info = extractProperties(file, aff);
                     leftPanel.setAudioInfo(info);
