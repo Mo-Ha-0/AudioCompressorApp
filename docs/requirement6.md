@@ -23,8 +23,7 @@ algoCombo = new JComboBox<>(new String[]{
     "Nonlinear Quantization",
     "Differential Pulse Code Modulation",
     "Adaptive Delta Modulation",
-    "Delta Modulation",
-    "Predictive Differential Coding"
+    "Delta Modulation"
 });
 algoCombo.addActionListener(e ->
     paramsLayout.show(paramsCard, String.valueOf(algoCombo.getSelectedIndex())));
@@ -33,14 +32,12 @@ algoCombo.addActionListener(e ->
 Switching the algorithm changes which parameter panel is visible (via `CardLayout`):
 
 ```java
-// Line 146-153
 paramsLayout = new CardLayout();
 paramsCard = new JPanel(paramsLayout);
 paramsCard.add(nlqPanel(), "0");   // NLQ params
 paramsCard.add(dpcmPanel(), "1");  // DPCM params
 paramsCard.add(admPanel(), "2");   // ADM params
 paramsCard.add(dmPanel(), "3");    // DM params
-paramsCard.add(pdcPanel(), "4");   // PDC params
 ```
 
 ---
@@ -72,7 +69,6 @@ private JPanel nlqPanel() {
 | DPCM | `dpcmPanel()` | `dpcmLevelsSpinner` | 2–256 | 16 |
 | ADM | `admPanel()` | `admStepSpinner` | 0.001–0.5 | 0.01 |
 | DM | `dmPanel()` | `dmStepSpinner` | 0.001–0.5 | 0.01 |
-| PDC | `pdcPanel()` | `pdcLevelsSpinner` | 2–256 | 16 |
 
 **Live bit count:** As the user adjusts the levels spinner, a label next to it updates:
 ```

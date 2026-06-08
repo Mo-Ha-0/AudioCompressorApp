@@ -37,7 +37,6 @@ public void resetAll() {
     dpcmLevelsSpinner.setValue(16);
     admStepSpinner.setValue(0.01);
     dmStepSpinner.setValue(0.01);
-    pdcLevelsSpinner.setValue(16);
 
     // 8. Reset rate combo
     rateCombo.removeAllItems();

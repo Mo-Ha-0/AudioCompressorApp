@@ -28,15 +28,8 @@ public class CompressionTest {
         testAlgorithm("DPCM (16 levels)", new DPCM(16), sine1k, 44100, 0.75);
         testAlgorithm("DPCM (4 levels)", new DPCM(4), sine1k, 44100, 0.55);
 
-        testAlgorithm("Adaptive Delta Modulation (step=0.01)", new AdaptiveDeltaModulation(0.01), sine1k, 44100, 0.70);
-        testAlgorithm("Adaptive Delta Modulation (step=0.05)", new AdaptiveDeltaModulation(0.05), sine1k, 44100, 0.65);
-
         testAlgorithm("Delta Modulation (step=0.2)", new DeltaModulation(0.2), sine1k, 44100, 0.70);
         testAlgorithm("Delta Modulation (step=0.15)", new DeltaModulation(0.15), sine1k, 44100, 0.65);
-
-        testAlgorithm("Predictive Differential Coding (256 levels)", new PredictiveDifferentialCoding(256), sine1k, 44100, 0.85);
-        testAlgorithm("Predictive Differential Coding (16 levels)", new PredictiveDifferentialCoding(16), sine1k, 44100, 0.70);
-        testAlgorithm("Predictive Differential Coding (4 levels)", new PredictiveDifferentialCoding(4), sine1k, 44100, 0.50);
 
         // Test DM on quiet signal with small step (where it should work well)
         float[] quietSine = generateSine(0.1f, 44100, 2.0);

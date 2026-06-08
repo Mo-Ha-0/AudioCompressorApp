@@ -48,7 +48,6 @@ private void loadCompressedFile() {
                 case 2: currentAlgo = new DPCM(param); break;
                 case 3: currentAlgo = new AdaptiveDeltaModulation(param / 100000.0); break;
                 case 4: currentAlgo = new DeltaModulation(param / 100000.0); break;
-                case 5: currentAlgo = new PredictiveDifferentialCoding(param); break;
                 default: throw new Exception("Unknown algorithm ID: " + algoId);
             }
             compressedData = data;

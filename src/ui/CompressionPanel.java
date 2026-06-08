@@ -13,7 +13,7 @@ import mmproject.algorithm.*;
 public class CompressionPanel extends JPanel {
     private JComboBox<String> algoCombo;
     private JComboBox<String> rateCombo;
-    private JSpinner nlLevelsSpinner, dpcmLevelsSpinner, admStepSpinner, dmStepSpinner, pdcLevelsSpinner;
+    private JSpinner nlLevelsSpinner, dpcmLevelsSpinner, dmStepSpinner;
     private JPanel paramsCard;
     private CardLayout paramsLayout;
     private JButton compressBtn, cancelBtn, loadBtn, resetBtn, saveBtn, reportBtn, playBtn, stopBtn;
@@ -131,7 +131,7 @@ public class CompressionPanel extends JPanel {
         al.setFont(new Font("SansSerif", Font.BOLD, 11)); al.setForeground(TEXT_SECONDARY);
         algoCombo = new JComboBox<>(new String[]{
             "Nonlinear Quantization", "Differential Pulse Code Modulation",
-            "Adaptive Delta Modulation", "Delta Modulation", "Predictive Differential Coding"
+            "Delta Modulation"
         });
         algoCombo.setFont(new Font("SansSerif", Font.PLAIN, 11));
         algoCombo.addActionListener(e -> paramsLayout.show(paramsCard, String.valueOf(algoCombo.getSelectedIndex())));
@@ -148,9 +148,7 @@ public class CompressionPanel extends JPanel {
         paramsCard.setBackground(BG_CARD);
         paramsCard.add(nlqPanel(), "0");
         paramsCard.add(dpcmPanel(), "1");
-        paramsCard.add(admPanel(), "2");
-        paramsCard.add(dmPanel(), "3");
-        paramsCard.add(pdcPanel(), "4");
+        paramsCard.add(dmPanel(), "2");
         p.add(paramsCard);
 
         return p;
@@ -188,19 +186,6 @@ public class CompressionPanel extends JPanel {
         return p;
     }
 
-    private JPanel admPanel() {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        p.setBackground(BG_CARD);
-        p.add(new JLabel("Step:"));
-        admStepSpinner = new JSpinner(new SpinnerNumberModel(0.01, 0.001, 0.5, 0.001));
-        admStepSpinner.setPreferredSize(new Dimension(70, 22));
-        p.add(admStepSpinner);
-        JLabel h = new JLabel("(1 bit, adaptive)");
-        h.setFont(new Font("SansSerif", Font.PLAIN, 10)); h.setForeground(TEXT_SECONDARY);
-        p.add(h);
-        return p;
-    }
-
     private JPanel dmPanel() {
         JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         p.setBackground(BG_CARD);
@@ -210,22 +195,6 @@ public class CompressionPanel extends JPanel {
         p.add(dmStepSpinner);
         JLabel h = new JLabel("(1 bit, fixed)");
         h.setFont(new Font("SansSerif", Font.PLAIN, 10)); h.setForeground(TEXT_SECONDARY);
-        p.add(h);
-        return p;
-    }
-
-    private JPanel pdcPanel() {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        p.setBackground(BG_CARD);
-        p.add(new JLabel("Levels:"));
-        pdcLevelsSpinner = new JSpinner(new SpinnerNumberModel(16, 2, 256, 1));
-        pdcLevelsSpinner.setPreferredSize(new Dimension(60, 22));
-        p.add(pdcLevelsSpinner);
-        JLabel h = new JLabel("bits: 4");
-        h.setFont(new Font("SansSerif", Font.PLAIN, 10)); h.setForeground(TEXT_SECONDARY);
-        pdcLevelsSpinner.addChangeListener(e -> {
-            h.setText("bits: " + (int) Math.ceil(Math.log((int) pdcLevelsSpinner.getValue()) / Math.log(2)));
-        });
         p.add(h);
         return p;
     }
@@ -460,9 +429,7 @@ public class CompressionPanel extends JPanel {
         switch (idx) {
             case 0: currentAlgo = new NonlinearQuantization((int) nlLevelsSpinner.getValue()); break;
             case 1: currentAlgo = new DPCM((int) dpcmLevelsSpinner.getValue()); break;
-            case 2: currentAlgo = new AdaptiveDeltaModulation((double) admStepSpinner.getValue()); break;
-            case 3: currentAlgo = new DeltaModulation((double) dmStepSpinner.getValue()); break;
-            case 4: currentAlgo = new PredictiveDifferentialCoding((int) pdcLevelsSpinner.getValue()); break;
+            case 2: currentAlgo = new DeltaModulation((double) dmStepSpinner.getValue()); break;
         }
 
         lastAlgoName = currentAlgo.getName();
@@ -657,8 +624,6 @@ public class CompressionPanel extends JPanel {
         int param;
         if (currentAlgo instanceof NonlinearQuantization) param = ((NonlinearQuantization) currentAlgo).getLevels();
         else if (currentAlgo instanceof DPCM) param = ((DPCM) currentAlgo).getLevels();
-        else if (currentAlgo instanceof AdaptiveDeltaModulation) param = (int) (((AdaptiveDeltaModulation) currentAlgo).getInitialStep() * 100000);
-        else if (currentAlgo instanceof PredictiveDifferentialCoding) param = ((PredictiveDifferentialCoding) currentAlgo).getLevels();
         else param = (int) (((DeltaModulation) currentAlgo).getStepSize() * 100000);
 
         byte[] combined = new byte[totalSize];
@@ -725,9 +690,6 @@ public class CompressionPanel extends JPanel {
             return (int) Math.ceil(Math.log(((NonlinearQuantization) currentAlgo).getLevels()) / Math.log(2));
         if (currentAlgo instanceof DPCM)
             return (int) Math.ceil(Math.log(((DPCM) currentAlgo).getLevels()) / Math.log(2));
-        if (currentAlgo instanceof PredictiveDifferentialCoding)
-            return (int) Math.ceil(Math.log(((PredictiveDifferentialCoding) currentAlgo).getLevels()) / Math.log(2));
-        if (currentAlgo instanceof AdaptiveDeltaModulation) return 1;
         if (currentAlgo instanceof DeltaModulation) return 1;
         return 16;
     }
@@ -758,9 +720,7 @@ public class CompressionPanel extends JPanel {
                 switch (algoId) {
                     case 1: currentAlgo = new NonlinearQuantization(param); lastAlgoName = "Nonlinear Quantization"; break;
                     case 2: currentAlgo = new DPCM(param); lastAlgoName = "Differential Pulse Code Modulation"; break;
-                    case 3: { double st = param / 100000.0; currentAlgo = new AdaptiveDeltaModulation(st <= 0 ? 0.01 : st); lastAlgoName = "Adaptive Delta Modulation"; break; }
-                    case 4: { double st = param / 100000.0; currentAlgo = new DeltaModulation(st <= 0 ? 0.01 : st); lastAlgoName = "Delta Modulation"; break; }
-                    case 5: currentAlgo = new PredictiveDifferentialCoding(param); lastAlgoName = "Predictive Differential Coding"; break;
+                    case 3: { double st = param / 100000.0; currentAlgo = new DeltaModulation(st <= 0 ? 0.01 : st); lastAlgoName = "Delta Modulation"; break; }
                     default: throw new Exception("Unknown algorithm ID: " + algoId);
                 }
                 lastAlgoParams = currentAlgo.getParametersSummary();
@@ -773,9 +733,7 @@ public class CompressionPanel extends JPanel {
                 switch (algoId) {
                     case 1: currentAlgo = new NonlinearQuantization(param); lastAlgoName = "Nonlinear Quantization"; break;
                     case 2: currentAlgo = new DPCM(param); lastAlgoName = "Differential Pulse Code Modulation"; break;
-                    case 3: { double st = param / 100000.0; currentAlgo = new AdaptiveDeltaModulation(st <= 0 ? 0.01 : st); lastAlgoName = "Adaptive Delta Modulation"; break; }
-                    case 4: { double st = param / 100000.0; currentAlgo = new DeltaModulation(st <= 0 ? 0.01 : st); lastAlgoName = "Delta Modulation"; break; }
-                    case 5: currentAlgo = new PredictiveDifferentialCoding(param); lastAlgoName = "Predictive Differential Coding"; break;
+                    case 3: { double st = param / 100000.0; currentAlgo = new DeltaModulation(st <= 0 ? 0.01 : st); lastAlgoName = "Delta Modulation"; break; }
                     default: throw new Exception("Unknown algorithm ID: " + algoId);
                 }
                 lastAlgoParams = currentAlgo.getParametersSummary();
@@ -1018,9 +976,7 @@ public class CompressionPanel extends JPanel {
         algoCombo.setSelectedIndex(0);
         nlLevelsSpinner.setValue(256);
         dpcmLevelsSpinner.setValue(16);
-        admStepSpinner.setValue(0.01);
         dmStepSpinner.setValue(0.01);
-        pdcLevelsSpinner.setValue(16);
         rateCombo.removeAllItems();
         rateCombo.addItem("Original");
         waveformPanel.clear();

@@ -7,7 +7,7 @@
 
 ---
 
-The app implements **all five** algorithms. Each extends the abstract base class `CompressionAlgorithm`.
+The app implements **three** algorithms. Each extends the abstract base class `CompressionAlgorithm`.
 
 ---
 
@@ -192,65 +192,7 @@ public class DPCM extends CompressionAlgorithm {
 
 ---
 
-## 4.4 Algorithm 3: Predictive Differential Coding
-
-**File:** `src/algorithm/PredictiveDifferentialCoding.java`
-
-### The Math
-
-Uses a **second-order predictor** — looks at the last two samples:
-
-```
-predicted = 2 × samples[n-1] - samples[n-2]
-```
-
-This is a linear extrapolation. If the signal is a smooth curve, this predicts better than just "same as last."
-
-### Code
-
-```java
-public class PredictiveDifferentialCoding extends CompressionAlgorithm {
-    // Same structure as DPCM, but with different predictor
-
-    public byte[] compress(float[] samples, int sampleRate) {
-        byte[] data = new byte[20 + packedLen];
-        // Header: algoID=5, sampleCount, levels
-        System.arraycopy(intToBytes(5), 0, data, 0, 4);
-        // ...
-
-        // Store first TWO samples as raw 32-bit floats
-        int firstBits = Float.floatToIntBits(samples[0]);
-        data[12] = ...; data[13] = ...; data[14] = ...; data[15] = ...;
-        int secondBits = Float.floatToIntBits(samples[1]);
-        data[16] = ...; data[17] = ...; data[18] = ...; data[19] = ...;
-
-        float[] reconstructed = new float[n];
-        reconstructed[0] = samples[0];
-        reconstructed[1] = samples[1];
-        float halfLevel = levels / 2.0f;
-
-        for (int i = 2; i < n; i++) {
-            // Second-order prediction
-            float predicted = 2 * reconstructed[i-1] - reconstructed[i-2];
-            if (predicted > 1.0f) predicted = 1.0f;
-            if (predicted < -1.0f) predicted = -1.0f;
-
-            float error = samples[i] - predicted;
-            // ... quantize error, reconstruct, pack bits (same as DPCM)
-        }
-        return data;
-    }
-}
-```
-
-**Difference from DPCM:**
-- Stores **two** initial samples instead of one (20-byte header vs 16)
-- Predictor: `2×prev - prev2` instead of just `prev`
-- Works better for signals with inertia (music, smooth tones)
-
----
-
-## 4.5 Algorithm 4: Delta Modulation (Fixed-Step)
+## 4.4 Algorithm 3: Delta Modulation (Fixed-Step)
 
 **File:** `src/algorithm/DeltaModulation.java`
 
@@ -301,92 +243,24 @@ public class DeltaModulation extends CompressionAlgorithm {
 
 ---
 
-## 4.6 Algorithm 5: Adaptive Delta Modulation
-
-**File:** `src/algorithm/AdaptiveDeltaModulation.java`
-
-### The Math
-
-Same 1-bit approach, but the **step size adapts**:
-
-```
-if 3+ consecutive same bits: step × 1.5   (catching up to fast signal)
-if just changed direction:   step ÷ 1.5   (more precision at steady level)
-```
-
-### Code
-
-```java
-public class AdaptiveDeltaModulation extends CompressionAlgorithm {
-    private final double initialStep;
-    private static final double STEP_MULTIPLIER = 1.5;
-    private static final double STEP_DIVIDER = 1.0 / 1.5;
-    private static final int ADAPT_THRESHOLD = 3;
-
-    public byte[] compress(float[] samples, int sampleRate) {
-        // Same structure as DM, but step changes dynamically
-        double step = initialStep;
-        int consecutive = 0;
-        int lastBit = -1;
-
-        for (int i = 0; i < n; i++) {
-            // Same 1-bit comparison as DM
-            int bit = samples[i] > reconstructed ? 1 : 0;
-            reconstructed += bit == 1 ? step : -step;
-
-            // Adaptation logic
-            if (bit == lastBit) {
-                consecutive++;
-            } else {
-                consecutive = 1;
-                lastBit = bit;
-            }
-            if (consecutive >= ADAPT_THRESHOLD) {
-                step *= STEP_MULTIPLIER;   // grow step
-                if (step > 0.5) step = 0.5;
-            } else if (consecutive == 1 && i > 0) {
-                step *= STEP_DIVIDER;      // shrink step
-                if (step < 0.0001) step = 0.0001;
-            }
-            // Output bit
-            if (bit == 1) {
-                data[12 + i / 8] |= (byte) (1 << (7 - (i % 8)));
-            }
-        }
-        return data;
-    }
-}
-```
-
-**Why adaptation helps:**
-- When the signal changes rapidly (e.g., a drum hit), consecutive same bits mean "keep going the same direction" → step grows to keep up
-- When the signal is steady (e.g., sustained note), bits alternate → step shrinks for finer precision
-- Same 1 bit/sample compression, but **better audio quality** than fixed-step DM
-
----
-
-## 4.7 Algorithm Selection in the UI
+## 4.5 Algorithm Selection in the UI
 
 **File:** `src/ui/CompressionPanel.java`
 
 ```java
-// Line 132: Algorithm combo box
+// Algorithm combo box
 algoCombo = new JComboBox<>(new String[]{
     "Nonlinear Quantization",           // index 0 → algoID=1
     "Differential Pulse Code Modulation", // index 1 → algoID=2
-    "Adaptive Delta Modulation",         // index 2 → algoID=3
-    "Delta Modulation",                  // index 3 → algoID=4
-    "Predictive Differential Coding"     // index 4 → algoID=5
+    "Delta Modulation"                   // index 2 → algoID=4
 });
 
-// Line 459-465: Instantiation in startCompression()
+// Instantiation in startCompression()
 int idx = algoCombo.getSelectedIndex();
 switch (idx) {
     case 0: currentAlgo = new NonlinearQuantization((int) nlLevelsSpinner.getValue()); break;
     case 1: currentAlgo = new DPCM((int) dpcmLevelsSpinner.getValue()); break;
-    case 2: currentAlgo = new AdaptiveDeltaModulation((double) admStepSpinner.getValue()); break;
-    case 3: currentAlgo = new DeltaModulation((double) dmStepSpinner.getValue()); break;
-    case 4: currentAlgo = new PredictiveDifferentialCoding((int) pdcLevelsSpinner.getValue()); break;
+    case 2: currentAlgo = new DeltaModulation((double) dmStepSpinner.getValue()); break;
 }
 ```
 
